@@ -137,6 +137,8 @@ export default function LeadsCRM() {
       if (size !== "all" && lead.effectif !== size) return false;
       if (source === "photo" && !lead.is_from_photo) return false;
       if (source === "import" && lead.is_from_photo) return false;
+      if (source === "csv" && lead.source_matching !== "csv_import") return false;
+      if (source === "directory" && lead.source_matching !== "directory_import") return false;
       if (qualification !== "all" && lead.company_qualification_status !== qualification) return false;
       if (campaign !== "all" && lead.campaign_status !== campaign) return false;
       if (email === "yes" && !lead.email) return false;
@@ -316,7 +318,9 @@ export default function LeadsCRM() {
           <select aria-label="Source" value={source} onChange={(event) => updateParam("source", event.target.value)} className="snap-input px-3 text-sm">
             <option value="all">Toutes sources</option>
             <option value="photo">Photos</option>
-            <option value="import">Imports manuels</option>
+            <option value="import">Tous imports</option>
+            <option value="csv">Imports CSV</option>
+            <option value="directory">Annuaire des entreprises</option>
           </select>
           <select aria-label="Campagne" value={campaign} onChange={(event) => updateParam("campaign", event.target.value)} className="snap-input px-3 text-sm">
             <option value="all">Toutes campagnes</option>

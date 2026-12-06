@@ -1,5 +1,6 @@
 import type { DataGateway, LeadDetailData, WebhookConfigInput, WebhookSettingsData } from "../../application/ports/dataGateway";
 import { CaptureUploadError } from "../../application/services/importCapture";
+import type { DirectoryImportReport, DirectoryImportRequest } from "../../domain/leads/directoryImport";
 import type { AccountAccess, Capture, Lead, LeadWithCapture, Plan, WebhookConfig, WebhookLog } from "../../domain/shared/types";
 import { supabase } from "./client";
 
@@ -99,6 +100,24 @@ export const invokeQualifyLeads = async (leadIds: string[], scope: "lead" | "con
   const { data, error } = await supabase.functions.invoke("qualify-leads", { body: { lead_ids: leadIds, scope } });
   if (error) throw error;
   return data as { qualified?: number };
+};
+
+export const invokeImportDirectory = async (request: DirectoryImportRequest) => {
+  const { data, error } = await supabase.functions.invoke("import-directory", {
+    body: {
+      naf: request.naf,
+      departements: request.departements,
+      max_age_months: request.maxAgeMonths,
+      active_only: request.activeOnly,
+      max_results: request.maxResults,
+    },
+  });
+  if (error) {
+    // supabase-js masque le corps des réponses non 2xx : on tente d'en extraire le message de la fonction.
+    const body = await (error as { context?: Response }).context?.json?.().catch(() => null);
+    throw new Error(body?.error ?? error.message);
+  }
+  return data as DirectoryImportReport;
 };
 
 export const invokeGeneratePlan = async () => {
@@ -211,6 +230,7 @@ export const supabaseDataGateway: DataGateway = {
   invokeWebhookPush,
   invokeSearchConfreres,
   invokeQualifyLeads,
+  invokeImportDirectory,
   invokeGeneratePlan,
   uploadCapturePhoto,
   processCapture,
