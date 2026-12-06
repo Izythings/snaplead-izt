@@ -7,7 +7,8 @@ Scovi is a single-user B2B prospecting CRM.
 It ingests:
 
 - terrain photos, automatically processed and company-qualified;
-- manual CSV files, imported without automatic qualification.
+- manual CSV files, imported without automatic qualification;
+- bulk company lists from the free public business directory (NAF + department), imported without automatic qualification.
 
 It stores companies and contacts in the `leads` table, supports persistent qualification, bulk selection, filtering, cold-email campaign launch through n8n, and campaign event tracking.
 
@@ -50,6 +51,16 @@ Contact qualification uses:
 - Reimporting a row must not erase an existing qualification.
 - `source_external_id` groups contacts belonging to the same company.
 - Manual imports use `source_matching = 'csv_import'` and `is_from_photo = false`.
+
+### Directory import (free bulk source)
+
+- Edge Function `import-directory` pages the free public API `https://recherche-entreprises.api.gouv.fr/search` (no key, no secret): `activite_principale`, `departement` (comma-separated lists), `etat_administratif=A`, `page`, `per_page=25`. Limit is 7 req/s per IP: calls are throttled to ~6 req/s and `429` honours `Retry-After`.
+- Pure mapping/orchestration lives in `supabase/functions/_shared/directory.ts` (unit-tested under Node); UI form rules live in `src/domain/leads/directoryImport.ts`; the modal is `src/components/DirectoryImportModal.tsx`, opened from the Import page.
+- Rows use `source_matching = 'directory_import'`, `is_from_photo = false`, `import_key = directory:<siren>` (or `directory:<siren>:<hash(contact)>` when natural-person directors are provided as contacts, max 3, never with email), `source_external_id = directory:<siren>`. Qualification stays `pending` with null scores (`N/A`); campaign stays `not_started`.
+- Deduplication is by SIREN across all sources (photo, CSV, Pappers). Existing leads are never modified: inserts use `ON CONFLICT DO NOTHING`, so qualification and campaign state are preserved.
+- Companies with `opposition_diffusion_commerciale = true` are skipped. The "created since N months" filter is applied server-side on `date_creation` because the API has no such parameter.
+- The result cap applies to new leads created per run; rerunning the same search continues past companies already imported.
+- Report returned to the UI: found / created / already present / ignored (with reasons).
 
 ### Campaigns
 
@@ -150,6 +161,10 @@ The migrations are the source of truth:
 003_lead_import_campaigns.sql
 004_qualification_workflow.sql
 005_digital_footprint.sql
+006_shared_accounts.sql
+007_revoked_member_account.sql
+008_legacy_capture_storage_paths.sql
+009_directory_import.sql
 ```
 
 Important `leads` field groups:
@@ -207,6 +222,10 @@ For `campaign: true`, sends the contact and cold-email payload to active manual 
 
 Receives status callbacks from n8n. Protected by Supabase JWT plus `CAMPAIGN_CALLBACK_SECRET`.
 
+### `import-directory`
+
+Accepts `{ "naf": ["43.22A"], "departements": ["971"], "max_age_months": 12|null, "active_only": true, "max_results": 500 }`. Free public directory API, no secret, no paid call. Returns `{ found, created, alreadyPresent, ignored, ignoredReasons, totalAvailable, pagesFetched, truncated }`. Requires the Supabase JWT (deployed with JWT verification).
+
 ### `search-confreres`
 
 Uses Pappers to find active companies with the same NAF and department.
@@ -250,10 +269,11 @@ Legacy `Push CRM` and `Push all` actions are intentionally hidden. Do not reintr
 npm install
 npm run dev
 npm run build
+npm run test:unit
 npm run test:e2e
 
 supabase db push
-supabase functions deploy process-capture enrich-digital search-confreres generate-plan webhook-push campaign-status qualify-leads
+supabase functions deploy process-capture enrich-digital search-confreres generate-plan webhook-push campaign-status qualify-leads import-directory
 ```
 
 Required Supabase secrets:
@@ -272,7 +292,7 @@ GOOGLE_PLACES_API_KEY
 
 Before completing a change:
 
-1. Run `npm run build`.
+1. Run `npm run build` and `npm run test:unit`.
 2. Run `npm run test:e2e` for user-facing workflow changes.
 3. Run `git diff --check`.
 4. If schema or Edge Functions changed, apply/deploy them and verify remote state.
@@ -283,10 +303,13 @@ Current E2E coverage runs on desktop Chromium and Pixel 7 mobile emulation.
 
 Not implemented:
 
+- email or phone enrichment of directory-imported companies (the public directory provides neither; contacts are directors without email);
 - automatic web search for official company websites;
 - website crawling for people or direct emails;
 - Hunter/Dropcontact email verification;
 - PagesJaunes scraping;
 - teams, roles, billing or multi-tenant product behavior.
+
+Directory import depends on the public API's availability and on its 7 req/s limit; it must stay free (no Pappers or other paid call).
 
 Do not implement PagesJaunes scraping without an explicit legal/product review.

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { FileSpreadsheet, UploadCloud } from "lucide-react";
+import { Building2, FileSpreadsheet, UploadCloud } from "lucide-react";
+import DirectoryImportModal from "../components/DirectoryImportModal";
 import PhotoDropzone, { type PhotoItem } from "../components/PhotoDropzone";
 import { useToast } from "../components/StatusToast";
 import { importCapture } from "../application/services/importCapture";
@@ -14,6 +15,7 @@ export default function Import() {
   const [companyRows, setCompanyRows] = useState<CsvRow[]>([]);
   const [contactRows, setContactRows] = useState<CsvRow[]>([]);
   const [importingLeads, setImportingLeads] = useState(false);
+  const [directoryOpen, setDirectoryOpen] = useState(false);
   const toast = useToast();
   const leadPreview = useMemo(() => buildImportedLeads(companyRows, contactRows), [companyRows, contactRows]);
 
@@ -119,6 +121,22 @@ export default function Import() {
           </div>
         )}
       </section>
+
+      <section className="snap-panel mb-8 p-4 md:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-ember/10 text-ember"><Building2 size={20} /></span>
+            <div>
+              <h2 className="font-semibold">Importer depuis l'annuaire des entreprises</h2>
+              <p className="mt-1 text-sm text-muted">Source publique gratuite : injectez en lot des entreprises par code NAF et département, sans qualification automatique.</p>
+            </div>
+          </div>
+          <button type="button" onClick={() => setDirectoryOpen(true)} className="snap-button shrink-0">
+            <Building2 size={16} />Importer depuis l'annuaire
+          </button>
+        </div>
+      </section>
+      {directoryOpen && <DirectoryImportModal onClose={() => setDirectoryOpen(false)} />}
 
       <div className="mb-4">
         <div className="snap-label text-muted">Captures terrain</div>

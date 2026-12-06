@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "test:e2e": "playwright test",
-    "test:e2e:ui": "playwright test --ui"
+    "test:e2e:ui": "playwright test --ui",
+    "test:unit": "node --test --experimental-strip-types tests/unit/*.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.8",
