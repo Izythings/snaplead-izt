@@ -1,3 +1,4 @@
+import type { DirectoryImportReport, DirectoryImportRequest } from "../../domain/leads/directoryImport";
 import type { AccountAccess, Capture, Lead, LeadWithCapture, Plan, WebhookConfig, WebhookLog, WebhookTrigger } from "../../domain/shared/types";
 
 export type LeadDetailData = {
@@ -43,6 +44,7 @@ export type DataGateway = {
   invokeWebhookPush(body: Record<string, unknown>): Promise<unknown>;
   invokeSearchConfreres(leadId: string): Promise<{ created?: number }>;
   invokeQualifyLeads(leadIds: string[], scope: "lead" | "contacts" | "both"): Promise<{ qualified?: number }>;
+  invokeImportDirectory(request: DirectoryImportRequest): Promise<DirectoryImportReport>;
   invokeGeneratePlan(): Promise<unknown>;
   uploadCapturePhoto(photo: CaptureUploadInput): Promise<{ id: string }>;
   processCapture(captureId: string): Promise<void>;

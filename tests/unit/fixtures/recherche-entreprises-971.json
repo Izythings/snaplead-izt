@@ -1,0 +1,123 @@
+{
+  "results": [
+    {
+      "siren": "812345678",
+      "nom_complet": "CARAIBES FROID SERVICES (CFS)",
+      "nom_raison_sociale": "CARAIBES FROID SERVICES",
+      "sigle": "CFS",
+      "nombre_etablissements": 1,
+      "nombre_etablissements_ouverts": 1,
+      "siege": {
+        "activite_principale": "43.22B",
+        "adresse": "ZI JARRY 97122 BAIE-MAHAULT",
+        "code_postal": "97122",
+        "commune": "97103",
+        "libelle_commune": "BAIE-MAHAULT",
+        "departement": "971",
+        "date_creation": "2016-03-14",
+        "etat_administratif": "A",
+        "liste_enseignes": ["CFS CLIM"],
+        "nom_commercial": null,
+        "siret": "81234567800017",
+        "tranche_effectif_salarie": "03",
+        "est_siege": true
+      },
+      "activite_principale": "43.22B",
+      "date_creation": "2016-03-14",
+      "etat_administratif": "A",
+      "tranche_effectif_salarie": "03",
+      "opposition_diffusion_commerciale": false,
+      "statut_diffusion": "O",
+      "dirigeants": [
+        { "nom": "DUPONT", "prenoms": "Jean, Pierre", "qualite": "Gérant", "type_dirigeant": "personne physique", "annee_de_naissance": "1980" },
+        { "siren": "999888777", "denomination": "HOLDING ANTILLES", "qualite": "Associé", "type_dirigeant": "personne morale" },
+        { "nom": "DUPONT", "prenoms": "Jean", "qualite": "Cogérant", "type_dirigeant": "personne physique" }
+      ]
+    },
+    {
+      "siren": "823456789",
+      "nom_complet": "ELEC SERVICES MARIE-GALANTE",
+      "nom_raison_sociale": "ELEC SERVICES MARIE-GALANTE",
+      "siege": {
+        "activite_principale": "43.21A",
+        "adresse": "BOURG 97112 GRAND-BOURG",
+        "libelle_commune": "GRAND-BOURG",
+        "departement": "971",
+        "date_creation": "2025-11-02",
+        "etat_administratif": "A",
+        "siret": "82345678900011",
+        "tranche_effectif_salarie": "NN"
+      },
+      "activite_principale": "43.21A",
+      "date_creation": "2025-11-02",
+      "etat_administratif": "A",
+      "tranche_effectif_salarie": "NN",
+      "dirigeants": []
+    },
+    {
+      "siren": "834567890",
+      "nom_complet": "PLOMBERIE DU SUD",
+      "nom_raison_sociale": "PLOMBERIE DU SUD",
+      "siege": {
+        "activite_principale": "43.22A",
+        "adresse": "RUE DE LA GARE 97100 BASSE-TERRE",
+        "libelle_commune": "BASSE-TERRE",
+        "departement": "971",
+        "date_creation": "2005-06-01",
+        "etat_administratif": "A",
+        "siret": "83456789000025"
+      },
+      "activite_principale": "43.22A",
+      "date_creation": "2005-06-01",
+      "etat_administratif": "A",
+      "dirigeants": []
+    },
+    {
+      "siren": "845678901",
+      "nom_complet": "OPPOSEE SARL",
+      "nom_raison_sociale": "OPPOSEE SARL",
+      "siege": { "activite_principale": "43.22A", "adresse": "1 RUE X 97100 BASSE-TERRE", "libelle_commune": "BASSE-TERRE", "departement": "971", "date_creation": "2025-12-01", "etat_administratif": "A", "siret": "84567890100019" },
+      "activite_principale": "43.22A",
+      "date_creation": "2025-12-01",
+      "etat_administratif": "A",
+      "opposition_diffusion_commerciale": true,
+      "dirigeants": []
+    },
+    {
+      "siren": "856789012",
+      "nom_complet": "SIEGE EN METROPOLE SAS",
+      "nom_raison_sociale": "SIEGE EN METROPOLE SAS",
+      "siege": { "activite_principale": "43.22B", "adresse": "5 AVENUE Y 69003 LYON", "libelle_commune": "LYON 3EME", "departement": "69", "date_creation": "2025-10-10", "etat_administratif": "A", "siret": "85678901200013" },
+      "activite_principale": "43.22B",
+      "date_creation": "2025-10-10",
+      "etat_administratif": "A",
+      "dirigeants": []
+    },
+    {
+      "siren": "867890123",
+      "nom_complet": "FERMEE ET CIE",
+      "nom_raison_sociale": "FERMEE ET CIE",
+      "siege": { "activite_principale": "43.21A", "adresse": "2 RUE Z 97110 POINTE-A-PITRE", "libelle_commune": "POINTE-A-PITRE", "departement": "971", "date_creation": "2025-09-09", "etat_administratif": "C", "siret": "86789012300018" },
+      "activite_principale": "43.21A",
+      "date_creation": "2025-09-09",
+      "etat_administratif": "C",
+      "dirigeants": []
+    },
+    {
+      "siren": "812345678",
+      "nom_complet": "CARAIBES FROID SERVICES (CFS)",
+      "nom_raison_sociale": "CARAIBES FROID SERVICES",
+      "siege": { "departement": "971", "etat_administratif": "A" },
+      "dirigeants": []
+    },
+    {
+      "siren": "12345",
+      "nom_complet": "SIREN INVALIDE",
+      "siege": { "departement": "971" }
+    }
+  ],
+  "total_results": 8,
+  "page": 1,
+  "per_page": 25,
+  "total_pages": 1
+}
