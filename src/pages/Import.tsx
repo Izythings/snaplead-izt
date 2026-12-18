@@ -40,7 +40,9 @@ export default function Import() {
     setImportingLeads(true);
     try {
       const result = await supabaseDataGateway.importLeads(leadPreview);
-      toast.success(`${result.imported} lead(s) importé(s). Les doublons ont été mis à jour.`);
+      toast.success(
+        `${result.imported} lead(s) créé(s), ${result.updated} complété(s), ${result.skipped} inchangé(s). Statuts et qualifications existants conservés.`,
+      );
       setCompanyFile(null);
       setContactFile(null);
       setCompanyRows([]);
