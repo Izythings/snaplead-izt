@@ -1,8 +1,10 @@
 import { Link } from "react-router-dom";
 import { Mail, Phone, Rocket } from "lucide-react";
+import { canLaunchCampaign, isPhoneOnly } from "../domain/leads/emailStatus";
 import { leadName } from "../domain/leads/lead";
 import { relevanceScore } from "../domain/leads/relevance";
 import type { LeadWithCapture } from "../domain/shared/types";
+import PhoneOnlyBadge from "./PhoneOnlyBadge";
 import ScoreChip from "./ScoreChip";
 import StatusBadge from "./StatusBadge";
 import CampaignBadge from "./CampaignBadge";
@@ -40,6 +42,7 @@ export default function LeadCard({
             <StatusBadge status={lead.status} />
             <QualificationBadge status={lead.company_qualification_status} score={lead.company_qualification_score} />
             <CampaignBadge status={lead.campaign_status ?? "not_started"} />
+            {isPhoneOnly(lead) && <PhoneOnlyBadge />}
           </div>
         </Link>
         <div className="flex shrink-0">
@@ -53,7 +56,7 @@ export default function LeadCard({
               <Mail size={17} />
             </a>
           )}
-          {lead.email && onLaunch && ["ready", "failed"].includes(lead.campaign_status) && (
+          {onLaunch && canLaunchCampaign(lead) && (
             <button disabled={launching} onClick={onLaunch} className="grid h-11 w-10 place-items-center rounded-md bg-ember text-[oklch(var(--ember-foreground))] disabled:opacity-50" aria-label={`Lancer la campagne pour ${leadName(lead)}`}>
               <Rocket size={17} />
             </button>

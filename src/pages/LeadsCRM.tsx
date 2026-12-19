@@ -20,10 +20,12 @@ import {
 import CampaignBadge from "../components/CampaignBadge";
 import ConfidenceBadge from "../components/ConfidenceBadge";
 import LeadCard from "../components/LeadCard";
+import PhoneOnlyBadge from "../components/PhoneOnlyBadge";
 import QualificationBadge from "../components/QualificationBadge";
 import StatCard from "../components/StatCard";
 import StatusBadge from "../components/StatusBadge";
 import { createLeadActions } from "../application/services/leadActions";
+import { canLaunchCampaign, isPhoneOnly } from "../domain/leads/emailStatus";
 import { activityOf, compareText, formatLeadDate, leadName, phoneHref, statusLabels, websiteHref } from "../domain/leads/lead";
 import type { LeadStatus, LeadWithCapture } from "../domain/shared/types";
 import { useLeads } from "../hooks/useLeads";
@@ -143,6 +145,7 @@ export default function LeadsCRM() {
       if (campaign !== "all" && lead.campaign_status !== campaign) return false;
       if (email === "yes" && !lead.email) return false;
       if (email === "no" && lead.email) return false;
+      if (email === "phone_only" && !isPhoneOnly(lead)) return false;
       if (status !== "all" && lead.status !== status) return false;
       if (capture && lead.capture_id !== capture) return false;
       if (score === "na" && lead.company_qualification_status === "qualified") return false;
@@ -169,7 +172,7 @@ export default function LeadsCRM() {
     ? Math.round(qualifiedLeads.reduce((sum, lead) => sum + (lead.company_qualification_score ?? 0), 0) / qualifiedLeads.length * 100)
     : null;
   const selectedLeads = leads.filter((lead) => selectedIds.has(lead.id));
-  const campaignReady = selectedLeads.filter((lead) => lead.email && ["ready", "failed"].includes(lead.campaign_status));
+  const campaignReady = selectedLeads.filter(canLaunchCampaign);
   const allFilteredSelected = filtered.length > 0 && filtered.every((lead) => selectedIds.has(lead.id));
 
   const toggleLead = (leadId: string) => {
@@ -334,6 +337,7 @@ export default function LeadsCRM() {
             <option value="all">Avec ou sans email</option>
             <option value="yes">Avec email</option>
             <option value="no">Sans email</option>
+            <option value="phone_only">Téléphone seulement</option>
           </select>
           <label className="relative">
             <span className="sr-only">Date de début</span>
@@ -431,7 +435,10 @@ export default function LeadsCRM() {
                     <ConfidenceBadge score={lead.confidence_score} />
                   </div>
                   <StatusBadge status={lead.status} />
-                  <CampaignBadge status={lead.campaign_status ?? "not_started"} />
+                  <div className="flex flex-col items-start gap-1">
+                    <CampaignBadge status={lead.campaign_status ?? "not_started"} />
+                    {isPhoneOnly(lead) && <PhoneOnlyBadge />}
+                  </div>
                   <div className="mono text-xs text-muted">
                     {lead.campaign_last_event_at ? formatLeadDate(lead.campaign_last_event_at) : "Jamais"}
                     {lead.campaign_error && <div className="mt-0.5 max-w-36 truncate text-destructive" title={lead.campaign_error}>{lead.campaign_error}</div>}
@@ -440,7 +447,7 @@ export default function LeadsCRM() {
                     {lead.email && <a href={`mailto:${lead.email}`} className="grid h-9 w-9 place-items-center rounded-md text-muted hover:bg-accent hover:text-ember" aria-label={`Écrire à ${lead.email}`}><Mail size={15} /></a>}
                     {lead.telephone && <a href={phoneHref(lead.telephone)} className="grid h-9 w-9 place-items-center rounded-md text-muted hover:bg-accent hover:text-ember" aria-label={`Appeler ${leadName(lead)}`}><Phone size={15} /></a>}
                     {lead.site_web && <a href={websiteHref(lead.site_web)} target="_blank" rel="noreferrer" className="grid h-9 w-9 place-items-center rounded-md text-muted hover:bg-accent hover:text-ember" aria-label={`Ouvrir le site de ${leadName(lead)}`}><ExternalLink size={15} /></a>}
-                    {lead.email && ["ready", "failed"].includes(lead.campaign_status) && (
+                    {canLaunchCampaign(lead) && (
                       <button disabled={launching.has(lead.id)} onClick={() => launchCampaign(lead)} className="inline-flex h-9 items-center gap-1 rounded-md bg-ember px-2 text-xs font-semibold text-[oklch(var(--ember-foreground))] disabled:opacity-50">
                         <Rocket size={14} />{launching.has(lead.id) ? "…" : "Lancer"}
                       </button>
