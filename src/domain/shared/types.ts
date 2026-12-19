@@ -114,6 +114,10 @@ export type Lead = {
   contact_qualification_role: string | null;
   contact_qualification_reason: string | null;
   contact_qualified_at: string | null;
+  email_source: EmailSource | null;
+  email_source_url: string | null;
+  email_status: EmailStatus;
+  email_checked_at: string | null;
   website_url: string | null;
   has_website: boolean | null;
   gbp_place_id: string | null;
@@ -177,3 +181,6 @@ export type WebhookLog = {
   success: boolean;
   user_id: string;
 };
+
+export type EmailSource = "capture" | "import" | "website" | "manual";
+export type EmailStatus = "unchecked" | "valid" | "invalid_syntax" | "no_mx" | "not_found";

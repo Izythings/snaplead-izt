@@ -1,3 +1,4 @@
+import { emailSourceLabels, emailStatusLabels, isPhoneOnly } from "../domain/leads/emailStatus";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Archive, Check, ExternalLink, FileDown, Mail, Phone, Sparkles, Users } from "lucide-react";
@@ -285,7 +286,8 @@ export default function LeadDetail() {
             </div>
           </div>
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <Field label="Email" value={lead.email} mono />
+            <Field label="Email" value={lead.email ? `${lead.email}${lead.email_status && lead.email_status !== "unchecked" ? ` · ${emailStatusLabels[lead.email_status]}` : ""}` : isPhoneOnly(lead) ? emailStatusLabels.not_found : null} mono />
+            <Field label="Source email" value={lead.email && lead.email_source ? `${emailSourceLabels[lead.email_source]}${lead.email_source_url ? ` · ${lead.email_source_url}` : ""}` : null} />
             <Field label="Téléphone" value={lead.telephone} mono />
             <Field label="LinkedIn" value={lead.contact_linkedin} />
             <Field label="Pertinence" value={qualification.reason} />
