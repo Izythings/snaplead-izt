@@ -8,8 +8,11 @@ const IN_SEQUENCE: CampaignStatus[] = ["queued", "sent", "follow_up_1", "follow_
 
 export const isClosed = (lead: Pick<Lead, "status">) => CLOSED.includes(lead.status);
 
-/** La séquence n8n tourne encore : elle ne lit pas le statut du lead et enverra ses relances. */
+/** Des mails partent encore vers ce lead. */
 export const isInSequence = (lead: Pick<Lead, "campaign_status">) => IN_SEQUENCE.includes(lead.campaign_status);
+
+/** Ancienne séquence n8n lancée à la main : le pilote, lui, lit le statut et s'arrête seul. */
+export const needsManualStop = (lead: Pick<Lead, "campaign_status" | "autopilot_state">) => isInSequence(lead) && !lead.autopilot_state;
 
 export const toDay = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -91,7 +94,7 @@ export const buildAgenda = <T extends FollowUpLead>(leads: T[], today: string) =
       continue;
     } else if (lead.status === "contacted" || lead.status === "interested") {
       agenda.unplanned.push(lead);
-    } else if (lead.telephone || (lead.email && !["invalid_syntax", "no_mx"].includes(lead.email_status))) {
+    } else if (lead.telephone || (lead.email && !["invalid_syntax", "no_mx", "bounced"].includes(lead.email_status))) {
       candidates.push(lead);
     }
   }

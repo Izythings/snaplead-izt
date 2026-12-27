@@ -107,15 +107,14 @@ Return strict JSON only:
   "resume_business": "short useful summary of the company and why it may fit KarayCRM",
   "angle_approche": "specific recommended angle for Pablo, using terrain context when available",
   "script_appel": "30-second cold call script in Pablo's voice",
-  "email_prospection": "ready-to-send cold email following the mandatory KarayCRM email structure"
+  "email_prospection": "ready-to-send cold email following the email rules of the seller context"
 }
 
 Rules:
 - Personalize with trade, city/region, company size, and sighting context when available.
 - The script must include the discovery question about current tools for quotes/interventions/planning.
-- The email must follow the mandatory email structure from the seller context and include the Calendly link and full signature.
+- The email must follow the email rules of the seller context and end with the signature.
 - Use the leader's reliable last name after "M." when available. Otherwise use "Bonjour," and do not invent a name.
-- Ask for availability at the end of the current week or the beginning of the following week, whichever is chronologically appropriate.
 - Keep it concise and ready to copy-paste.
 
 Lead: ${JSON.stringify(normalized)}

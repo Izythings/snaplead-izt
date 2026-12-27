@@ -6,6 +6,7 @@ export type GooglePlace = {
   displayName?: { text?: string };
   formattedAddress?: string;
   websiteUri?: string;
+  nationalPhoneNumber?: string;
   rating?: number;
   userRatingCount?: number;
   businessStatus?: string;
@@ -13,6 +14,7 @@ export type GooglePlace = {
 };
 
 type DigitalLead = {
+  telephone?: string | null;
   raison_sociale?: string | null;
   nom_commercial?: string | null;
   ville?: string | null;
@@ -123,6 +125,8 @@ export const buildDigitalUpdate = (lead: DigitalLead, place?: GooglePlace | null
   const highActivity = hasHighActivity(reviews, lead.effectif, lead.tranche_effectif_code);
 
   return {
+    // Le numéro déjà connu n'est jamais remplacé.
+    ...(!lead.telephone && place?.nationalPhoneNumber ? { telephone: place.nationalPhoneNumber } : {}),
     website_url: website,
     has_website: Boolean(website),
     gbp_place_id: place?.id ?? null,

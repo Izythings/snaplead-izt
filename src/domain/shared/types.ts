@@ -93,6 +93,7 @@ export type Lead = {
   notes: string | null;
   next_action_at: string | null;
   next_action: string | null;
+  autopilot_state: "skipped" | "no_email" | "active" | "hold" | "done" | null;
   pushed_at: string | null;
   is_from_photo: boolean;
   parent_lead_id: string | null;
@@ -196,4 +197,4 @@ export type WebhookLog = {
 };
 
 export type EmailSource = "capture" | "import" | "website" | "manual";
-export type EmailStatus = "unchecked" | "valid" | "invalid_syntax" | "no_mx" | "not_found";
+export type EmailStatus = "unchecked" | "valid" | "invalid_syntax" | "no_mx" | "not_found" | "bounced";

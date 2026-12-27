@@ -20,6 +20,8 @@ export type DirectoryRequest = {
   maxAgeMonths: number | null;
   activeOnly: boolean;
   maxResults: number;
+  /** Tranches INSEE. Absent : toutes. */
+  staffCodes?: string[];
 };
 
 export type DirectoryReport = {
@@ -103,6 +105,7 @@ export const buildSearchParams = (request: DirectoryRequest, page: number) => {
     per_page: String(DIRECTORY_PER_PAGE),
   });
   if (request.activeOnly) params.set("etat_administratif", "A");
+  if (request.staffCodes?.length) params.set("tranche_effectif_salarie", request.staffCodes.join(","));
   return params;
 };
 

@@ -121,7 +121,7 @@ test("plan page exposes generation and csv actions", async ({ page }) => {
 test("settings page can prefill webhook presets", async ({ page }) => {
   await page.goto("/settings");
 
-  await expect(page.getByRole("heading", { name: "Compte partagé et intégrations" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Pilote, accès et intégrations" })).toBeVisible();
   await page.getByRole("button", { name: "Make" }).click();
   await expect(page.getByPlaceholder("URL webhook")).toHaveValue("https://hook.eu1.make.com/...");
   await page.getByRole("button", { name: "Zapier" }).click();
@@ -211,4 +211,38 @@ test("a failed save keeps the dialog open with the reason", async ({ page }) => 
   await page.getByRole("button", { name: "Enregistrer" }).click();
   await expect(page.getByRole("alert")).toContainText("Lead introuvable");
   await expect(page.getByRole("textbox", { name: "Note", exact: true })).toHaveValue("Texte à garder");
+});
+
+test("autopilot can be tuned, previewed and switched on", async ({ page }) => {
+  let settings = { user_id: "u", enabled: false, naf: ["43.22B"], departements: ["75"], daily_new: 10, paused_reason: null, last_inbound_check_at: new Date().toISOString(), last_tick_at: null, last_error: null };
+  const updates: Array<Record<string, unknown>> = [];
+  const headers = { ...cors, "access-control-expose-headers": "*" };
+  await page.route("**/rest/v1/outreach_*", (route) => route.fulfill({ headers: { ...headers, "content-range": "0-0/3" }, json: [] }));
+  await page.route("**/rest/v1/autopilot_settings*", (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ headers });
+    if (route.request().method() === "PATCH") {
+      updates.push(route.request().postDataJSON());
+      settings = { ...settings, ...route.request().postDataJSON() };
+      return route.fulfill({ status: 204, headers });
+    }
+    return route.fulfill({ headers, json: settings });
+  });
+  await page.route("**/functions/v1/autopilot", (route) => route.request().method() === "OPTIONS" ? route.fulfill({ headers }) : route.fulfill({ headers, json: { company: "Froid Test", subject: "vos chambres froides", personalized: true, messages: ["Un", "Deux", "Trois"], call: "Ouverture" } }));
+
+  await page.goto("/settings");
+  const panel = page.getByRole("region", { name: "Pilote automatique" });
+  await expect(panel).toContainText("À l'arrêt");
+  await panel.getByLabel("Départements").fill("75, Paris");
+  await expect(panel.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
+  await panel.getByLabel("Départements").fill("75, 971");
+  await panel.getByRole("button", { name: "Enregistrer" }).click();
+  await expect.poll(() => updates.length).toBe(1);
+  expect(updates[0]).toEqual({ naf: ["43.22B"], departements: ["75", "971"], daily_new: 10 });
+  await panel.getByRole("button", { name: "Voir un exemple" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Froid Test");
+  await page.getByRole("dialog").getByRole("button", { name: "Fermer" }).click();
+  await panel.getByRole("button", { name: "Mettre en marche" }).click();
+  await expect(panel).toContainText("En marche");
+  await page.goto("/");
+  await expect(page.getByRole("region", { name: "Pilote automatique" })).toContainText("3 premiers mails, 3 relances, 3 réponses");
 });

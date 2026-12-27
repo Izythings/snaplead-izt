@@ -12,7 +12,7 @@ import ScriptDisplay from "../components/ScriptDisplay";
 import { useToast } from "../components/StatusToast";
 import { createLeadActions } from "../application/services/leadActions";
 import { contactName, contactQualification, rankContacts } from "../domain/leads/contact";
-import { formatDueDay, isClosed, isInSequence, kindLabels, outcomeRules, toDay } from "../domain/leads/followUp";
+import { formatDueDay, isClosed, needsManualStop, kindLabels, outcomeRules, toDay } from "../domain/leads/followUp";
 import { activityOf, formatLeadDate, leadName, phoneHref, websiteHref } from "../domain/leads/lead";
 import { relevanceFactors } from "../domain/leads/relevance";
 import type { Lead, LeadActivity, LeadWithCapture } from "../domain/shared/types";
@@ -240,7 +240,7 @@ export default function LeadDetail() {
         </div>
       </header>
 
-      {isClosed(lead) && isInSequence(lead) && (
+      {isClosed(lead) && needsManualStop(lead) && (
         <p className="mb-6 flex gap-2 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning" role="alert">
           <TriangleAlert size={18} className="mt-0.5 shrink-0" />
           La séquence d'emails tourne encore dans n8n et enverra ses relances. Arrête l'exécution{lead.campaign_execution_id ? ` ${lead.campaign_execution_id}` : ""} dans n8n.

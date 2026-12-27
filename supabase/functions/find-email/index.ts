@@ -5,71 +5,16 @@ import {
   isServiceRoleRequest,
 } from "../_shared/api.ts";
 import { corsHeaders, json } from "../_shared/cors.ts";
+import { crawlPages, PAGE_TIMEOUT_MS } from "../_shared/crawl.ts";
 import {
   emailDomain,
   extractEmails,
-  findCandidatePages,
-  isDisallowedByRobots,
   isValidSyntax,
   pickProEmail,
   statusFromChecks,
   websiteDomain,
   type EmailStatus,
 } from "../_shared/email-discovery.ts";
-
-const USER_AGENT = "ScoviBot/1.0 (+https://karaycrm.fr; recherche d'un contact professionnel public)";
-const PAGE_TIMEOUT_MS = 8000;
-const MAX_PAGE_BYTES = 500 * 1024;
-const MAX_EXTRA_PAGES = 3;
-
-const normalizeWebsite = (value: string) => (/^https?:\/\//i.test(value.trim()) ? value.trim() : `https://${value.trim()}`);
-
-const readLimited = async (response: Response): Promise<string> => {
-  if (!response.body) return "";
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  while (total < MAX_PAGE_BYTES) {
-    const { done, value } = await reader.read();
-    if (done || !value) break;
-    chunks.push(value);
-    total += value.length;
-  }
-  await reader.cancel().catch(() => undefined);
-  const merged = new Uint8Array(Math.min(total, MAX_PAGE_BYTES));
-  let offset = 0;
-  for (const chunk of chunks) {
-    const slice = chunk.subarray(0, merged.length - offset);
-    merged.set(slice, offset);
-    offset += slice.length;
-    if (offset >= merged.length) break;
-  }
-  return new TextDecoder("utf-8", { fatal: false }).decode(merged);
-};
-
-const fetchText = async (url: string, accept = "text/html,application/xhtml+xml"): Promise<{ text: string; finalUrl: string } | null> => {
-  try {
-    const response = await fetch(url, {
-      headers: { "user-agent": USER_AGENT, accept },
-      redirect: "follow",
-      signal: AbortSignal.timeout(PAGE_TIMEOUT_MS),
-    });
-    if (!response.ok) return null;
-    const type = response.headers.get("content-type") ?? "";
-    if (type && !/text\/|html|xml/i.test(type)) return null;
-    return { text: await readLimited(response), finalUrl: response.url || url };
-  } catch {
-    return null;
-  }
-};
-
-const robotsAllows = async (origin: string, path: string, cache: Map<string, string>) => {
-  if (!cache.has(origin)) {
-    const robots = await fetchText(`${origin}/robots.txt`, "text/plain");
-    cache.set(origin, robots?.text ?? "");
-  }
-  return !isDisallowedByRobots(cache.get(origin) ?? "", path || "/");
-};
 
 /** MX via DNS-over-HTTPS. true/false si la réponse est exploitable, null si le DNS est injoignable. */
 const hasMxRecord = async (domain: string): Promise<boolean | null> => {
@@ -95,38 +40,13 @@ const verify = async (email: string): Promise<EmailStatus> => {
 };
 
 const crawlSite = async (websiteUrl: string, existingEmail: string | null) => {
-  const home = normalizeWebsite(websiteUrl);
-  let homeUrl: URL;
-  try {
-    homeUrl = new URL(home);
-  } catch {
-    return null;
-  }
-  const robotsCache = new Map<string, string>();
-  const visited: Array<{ url: string; html: string }> = [];
-
-  if (await robotsAllows(homeUrl.origin, homeUrl.pathname, robotsCache)) {
-    const page = await fetchText(homeUrl.href);
-    if (page) visited.push({ url: page.finalUrl, html: page.text });
-  }
-  if (visited.length === 0) return null;
-
-  const candidates = findCandidatePages(visited[0].html, visited[0].url, MAX_EXTRA_PAGES);
-  for (const candidate of candidates) {
-    const url = new URL(candidate);
-    if (!(await robotsAllows(url.origin, url.pathname, robotsCache))) continue;
-    const page = await fetchText(url.href);
-    if (page) visited.push({ url: page.finalUrl, html: page.text });
-  }
-
+  const visited = await crawlPages(websiteUrl);
   // Ordre de crawl = priorité de pages (home puis contact / mentions) : on garde la première page qui donne un email pro.
   for (const page of visited) {
     const email = pickProEmail(extractEmails(page.html), websiteUrl, { existingEmail });
     if (email) return { email, sourceUrl: page.url };
   }
-  const all = visited.flatMap((page) => extractEmails(page.html));
-  const email = pickProEmail(all, websiteUrl, { existingEmail });
-  return email ? { email, sourceUrl: visited[0].url } : null;
+  return null;
 };
 
 Deno.serve(async (req) => {

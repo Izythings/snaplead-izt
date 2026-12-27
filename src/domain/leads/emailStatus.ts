@@ -21,6 +21,7 @@ export const emailStatusLabels: Record<EmailStatus, string> = {
   invalid_syntax: "Email invalide",
   no_mx: "Domaine sans MX",
   not_found: "Téléphone seulement",
+  bounced: "Adresse refusée",
 };
 
 export const emailSourceLabels: Record<string, string> = {

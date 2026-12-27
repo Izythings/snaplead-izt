@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { UserPlus, Users } from "lucide-react";
+import AutopilotPanel from "../components/AutopilotPanel";
 import { useToast } from "../components/StatusToast";
 import { createWebhookSettingsActions, type WebhookForm } from "../application/services/webhookSettings";
 import type { AccountAccess, WebhookConfig, WebhookLog, WebhookTrigger } from "../domain/shared/types";
@@ -125,9 +126,11 @@ export default function SettingsPage() {
     <div>
       <header className="mb-6 border-b border-border pb-6">
         <div className="snap-label text-ember">Réglages</div>
-        <h1 className="mt-2 text-xl md:text-[30px]">Compte partagé et intégrations</h1>
-        <p className="snap-copy mt-2 text-sm md:text-base">Gérez les personnes qui accèdent à Scovi et les connexions avec vos outils commerciaux.</p>
+        <h1 className="mt-2 text-xl md:text-[30px]">Pilote, accès et intégrations</h1>
+        <p className="snap-copy mt-2 text-sm md:text-base">La prospection automatique, puis les personnes et outils reliés à Scovi.</p>
       </header>
+
+      <AutopilotPanel />
 
       <section className="snap-panel mb-6 p-4 md:p-5">
         <div className="flex items-start gap-3">

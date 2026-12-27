@@ -153,7 +153,7 @@ export default function LeadsCRM() {
       if (email === "no" && lead.email) return false;
       if (email === "unchecked" && !(lead.email && (lead.email_status ?? "unchecked") === "unchecked")) return false;
       if (email === "valid" && lead.email_status !== "valid") return false;
-      if (email === "invalid" && !["invalid_syntax", "no_mx"].includes(lead.email_status)) return false;
+      if (email === "invalid" && !["invalid_syntax", "no_mx", "bounced"].includes(lead.email_status)) return false;
       if (email === "phone_only" && !isPhoneOnly(lead)) return false;
       if (status !== "all" && lead.status !== status) return false;
       if (capture && lead.capture_id !== capture) return false;
@@ -452,7 +452,7 @@ export default function LeadsCRM() {
                   <div className="flex flex-col items-start gap-1">
                     <CampaignBadge status={lead.campaign_status ?? "not_started"} />
                     {isPhoneOnly(lead) && <PhoneOnlyBadge />}
-                    {lead.email && ["invalid_syntax", "no_mx"].includes(lead.email_status) && <span className="text-[11px] font-semibold text-destructive">{emailStatusLabels[lead.email_status]}</span>}
+                    {lead.email && ["invalid_syntax", "no_mx", "bounced"].includes(lead.email_status) && <span className="text-[11px] font-semibold text-destructive">{emailStatusLabels[lead.email_status]}</span>}
                     {lead.campaign_last_event_at && <span className="mono text-xs text-muted">{formatLeadDate(lead.campaign_last_event_at)}</span>}
                     {lead.campaign_error && <span className="max-w-full truncate text-xs text-destructive" title={lead.campaign_error}>{lead.campaign_error}</span>}
                   </div>

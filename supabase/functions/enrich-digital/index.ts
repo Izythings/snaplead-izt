@@ -17,6 +17,7 @@ const fieldMask = [
   "places.displayName",
   "places.formattedAddress",
   "places.websiteUri",
+  "places.nationalPhoneNumber",
   "places.rating",
   "places.userRatingCount",
   "places.businessStatus",

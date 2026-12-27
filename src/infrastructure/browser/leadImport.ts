@@ -80,14 +80,9 @@ const parseLocation = (location: string) => {
   return { city, departement: postal.slice(0, 2), address: location };
 };
 
-const availabilityWindow = (date = new Date()) => {
-  const day = date.getDay();
-  return day >= 1 && day <= 3 ? "en fin de semaine" : "en début de semaine prochaine";
-};
-
-const emailContent = (lastName: string) => ({
-  subject: "15 minutes pour vous présenter KarayCRM ?",
-  body: `Bonjour${lastName ? ` M. ${lastName}` : ""},\n\nJe sais que vous recevez beaucoup de mails, donc je vais aller droit au but pour vous faire gagner du temps.\n\nJ'aimerais vous présenter KarayCRM, un outil tout-en-un de gestion des interventions, devis, factures et contrats, conçu pour vous et vos équipes terrain.\n\n15 minutes en visio. Si ça vous intéresse, on discute plus longtemps. Sinon, on s'en tient là, sans engagement de votre part.\n\nDisponible ${availabilityWindow()} ? Vous pouvez confirmer un créneau ici : https://calendly.com/pablo-karaycrm/30min\n\nPablo, fondateur de KarayCRM\n\npablo@karaycrm.fr\nkaraycrm.fr\n0783667469`,
+const emailContent = (companyName: string) => ({
+  subject: "vos interventions",
+  body: `Bonjour,\n\nJe m'appelle Pablo, j'ai créé KarayCRM, un logiciel pour les artisans du terrain.\n\nLe technicien note, prend ses photos et fait signer le client sur le téléphone, puis la facture part de cette intervention.\n\nJe cherche l'avis d'entreprises comme ${companyName || "la vôtre"}. Chez vous, ça passe encore par du papier entre le chantier et le bureau ?\n\nPablo Zobda\nKarayCRM, karaycrm.fr\n07 83 66 74 69\n\nVotre adresse vient d'un annuaire professionnel. Répondez « stop » et je ne vous écris plus.`,
 });
 
 const companyFromRow = (row: CsvRow) => {
@@ -127,7 +122,7 @@ export const buildImportedLeads = (companyRows: CsvRow[], contactRows: CsvRow[])
     const companyName = company.company || first(row, ["lead_name", "company", "entreprise"]);
     if (!companyName && !email) return [];
 
-    const emailTemplate = emailContent(lastName);
+    const emailTemplate = emailContent(companyName);
     const suppliedBody = first(row, ["email_prospection", "body", "message"]);
     const suppliedSubject = first(row, ["subject", "objet"]);
     const identity = email || `${company.externalId || `${companyName}:${index}`}:${firstName}:${lastName}`;

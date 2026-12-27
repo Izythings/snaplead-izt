@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Mail, PencilLine, Phone } from "lucide-react";
+import { AutopilotStrip } from "../components/AutopilotPanel";
 import LogActivityDialog from "../components/LogActivityDialog";
 import StatusBadge from "../components/StatusBadge";
 import { contactName } from "../domain/leads/contact";
@@ -56,6 +57,7 @@ export default function Dashboard() {
           {!loading && (due ? ` · ${due} lead${due > 1 ? "s" : ""} à traiter` : " · rien en attente")}
         </p>
       </header>
+      <AutopilotStrip />
 
       {loading && leads.length === 0 ? (
         <div className="snap-panel p-6 text-muted" role="status">Chargement</div>

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { TriangleAlert } from "lucide-react";
 import { contactName } from "../domain/leads/contact";
-import { addWorkDays, isInSequence, kindLabels, outcomeRules, statusAfter, toDay } from "../domain/leads/followUp";
+import { addWorkDays, needsManualStop, kindLabels, outcomeRules, statusAfter, toDay } from "../domain/leads/followUp";
 import { leadName } from "../domain/leads/lead";
 import type { ActivityKind, ActivityOutcome, LeadWithCapture } from "../domain/shared/types";
 import { supabaseDataGateway } from "../infrastructure/supabase/repository";
@@ -88,7 +88,7 @@ export default function LogActivityDialog({ lead, onClose, onSaved }: { lead: Le
             ))}
           </div>
         </fieldset>
-        {outcome === "not_interested" && isInSequence(lead) && (
+        {outcome === "not_interested" && needsManualStop(lead) && (
           <p className="flex gap-2 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning" role="alert">
             <TriangleAlert size={18} className="mt-0.5 shrink-0" />
             La séquence d'emails tourne encore dans n8n et enverra ses relances. Arrête l'exécution{lead.campaign_execution_id ? ` ${lead.campaign_execution_id}` : ""} dans n8n.
