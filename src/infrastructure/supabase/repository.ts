@@ -170,6 +170,12 @@ export const invokeQualifyLeads = async (leadIds: string[], scope: "lead" | "con
   return data as { qualified?: number };
 };
 
+export const invokeFindEmail = async (leadId: string) => {
+  const { data, error } = await supabase.functions.invoke("find-email", { body: { lead_id: leadId } });
+  if (error) throw error;
+  return (data as { lead: Lead }).lead;
+};
+
 export const invokeImportDirectory = async (request: DirectoryImportRequest) => {
   const { data, error } = await supabase.functions.invoke("import-directory", {
     body: {
@@ -298,6 +304,7 @@ export const supabaseDataGateway: DataGateway = {
   invokeWebhookPush,
   invokeSearchConfreres,
   invokeQualifyLeads,
+  invokeFindEmail,
   invokeImportDirectory,
   invokeGeneratePlan,
   uploadCapturePhoto,

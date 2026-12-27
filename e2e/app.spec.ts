@@ -152,3 +152,28 @@ test("core routes do not overflow the viewport horizontally", async ({ page }) =
     expect(dimensions.content, `${route} should fit the viewport`).toBeLessThanOrEqual(dimensions.viewport);
   }
 });
+
+test("bulk email check verifies emails and searches each company site once", async ({ page }) => {
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+  const base = { created_at: "2026-12-01T10:00:00Z", status: "identified", campaign_status: "not_started", company_qualification_status: "pending", company_qualification_score: null, email_status: "unchecked", email: null, site_web: null };
+  const leads = [
+    { ...base, id: "a", nom_commercial: "Alpha Froid", email: "contact@alpha.test" },
+    { ...base, id: "b", nom_commercial: "Beta Elec", contact_first_name: "Un", site_web: "beta.test", source_external_id: "beta" },
+    { ...base, id: "c", nom_commercial: "Beta Elec", contact_first_name: "Deux", site_web: "beta.test", source_external_id: "beta" },
+    { ...base, id: "d", nom_commercial: "Delta Plomberie" },
+  ];
+  const checked: string[] = [];
+  await page.route("**/rest/v1/leads*", (route) => route.fulfill({ headers: cors, json: leads }));
+  await page.route("**/functions/v1/find-email", async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ headers: cors });
+    const { lead_id } = route.request().postDataJSON();
+    checked.push(lead_id);
+    return route.fulfill({ headers: cors, json: { lead: { id: lead_id, email_status: lead_id === "a" ? "no_mx" : "valid" } } });
+  });
+
+  await page.goto("/leads");
+  await page.getByRole("checkbox", { name: "Sélectionner les résultats filtrés" }).filter({ visible: true }).check();
+  await page.getByRole("button", { name: "Vérifier emails (2)" }).click();
+  await expect(page.getByText("Emails : 1 trouvé(s) · 1 valide(s) · 1 invalide(s)", { exact: true })).toBeVisible();
+  expect(checked.sort()).toEqual(["a", "b"]);
+});

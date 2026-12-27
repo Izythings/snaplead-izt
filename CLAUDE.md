@@ -239,6 +239,8 @@ Accepts `{ "lead_id": "uuid" }` (service role or authenticated account, like `en
 - `enrich-digital` calls it at the end inside a try/catch: a network error never fails `process-capture`.
 - Campaign eligibility: only `email_status` `valid` or `unchecked` (existing leads not yet checked stay eligible). `invalid_syntax`, `no_mx` and `not_found` are excluded in the UI (`canLaunchCampaign`) and server-side in `webhook-push` (422).
 
+- CRM bulk action "Vérifier emails" (`src/domain/leads/emailCheck.ts`): verifies existing emails, and searches the site for selected leads without one. One search per company, so the same `contact@` is not copied onto every contact. Leads with neither email nor site are skipped, never marked `not_found`.
+
 ### `search-confreres`
 
 Uses Pappers to find active companies with the same NAF and department.

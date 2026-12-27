@@ -44,6 +44,7 @@ export type DataGateway = {
   invokeWebhookPush(body: Record<string, unknown>): Promise<unknown>;
   invokeSearchConfreres(leadId: string): Promise<{ created?: number }>;
   invokeQualifyLeads(leadIds: string[], scope: "lead" | "contacts" | "both"): Promise<{ qualified?: number }>;
+  invokeFindEmail(leadId: string): Promise<Lead>;
   invokeImportDirectory(request: DirectoryImportRequest): Promise<DirectoryImportReport>;
   invokeGeneratePlan(): Promise<unknown>;
   uploadCapturePhoto(photo: CaptureUploadInput): Promise<{ id: string }>;

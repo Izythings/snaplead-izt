@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Flame,
   Mail,
+  MailCheck,
   Phone,
   Rocket,
   Search,
@@ -25,7 +26,8 @@ import QualificationBadge from "../components/QualificationBadge";
 import StatCard from "../components/StatCard";
 import StatusBadge from "../components/StatusBadge";
 import { createLeadActions } from "../application/services/leadActions";
-import { canLaunchCampaign, isPhoneOnly } from "../domain/leads/emailStatus";
+import { companyKey, emailCheckSummary, planEmailCheck } from "../domain/leads/emailCheck";
+import { canLaunchCampaign, emailStatusLabels, isPhoneOnly } from "../domain/leads/emailStatus";
 import { activityOf, compareText, formatLeadDate, leadName, phoneHref, statusLabels, websiteHref } from "../domain/leads/lead";
 import type { LeadStatus, LeadWithCapture } from "../domain/shared/types";
 import { useLeads } from "../hooks/useLeads";
@@ -62,9 +64,6 @@ const parseSort = (sort: string): { field: SortField; direction: SortDirection }
   };
 };
 
-const companyKey = (lead: LeadWithCapture) =>
-  lead.source_external_id || lead.siren || lead.raison_sociale || lead.nom_commercial || lead.id;
-
 const leadActions = createLeadActions(supabaseDataGateway);
 
 export default function LeadsCRM() {
@@ -75,6 +74,7 @@ export default function LeadsCRM() {
   const [launching, setLaunching] = useState<Set<string>>(new Set());
   const [launchingBatch, setLaunchingBatch] = useState(false);
   const [qualifying, setQualifying] = useState(false);
+  const [emailProgress, setEmailProgress] = useState<{ done: number; total: number } | null>(null);
   const [qualificationMenuOpen, setQualificationMenuOpen] = useState(false);
 
   const query = params.get("q") ?? "";
@@ -145,6 +145,9 @@ export default function LeadsCRM() {
       if (campaign !== "all" && lead.campaign_status !== campaign) return false;
       if (email === "yes" && !lead.email) return false;
       if (email === "no" && lead.email) return false;
+      if (email === "unchecked" && !(lead.email && (lead.email_status ?? "unchecked") === "unchecked")) return false;
+      if (email === "valid" && lead.email_status !== "valid") return false;
+      if (email === "invalid" && !["invalid_syntax", "no_mx"].includes(lead.email_status)) return false;
       if (email === "phone_only" && !isPhoneOnly(lead)) return false;
       if (status !== "all" && lead.status !== status) return false;
       if (capture && lead.capture_id !== capture) return false;
@@ -173,6 +176,8 @@ export default function LeadsCRM() {
     : null;
   const selectedLeads = leads.filter((lead) => selectedIds.has(lead.id));
   const campaignReady = selectedLeads.filter(canLaunchCampaign);
+  const emailPlan = planEmailCheck(selectedLeads, leads);
+  const emailCheckCount = emailPlan.verify.length + emailPlan.search.length;
   const allFilteredSelected = filtered.length > 0 && filtered.every((lead) => selectedIds.has(lead.id));
 
   const toggleLead = (leadId: string) => {
@@ -252,6 +257,20 @@ export default function LeadsCRM() {
       toast.error("Qualification échouée", error instanceof Error ? error.message : String(error));
     } finally {
       setQualifying(false);
+    }
+  };
+
+  const checkSelectedEmails = async () => {
+    if (!emailCheckCount || emailProgress) return;
+    setEmailProgress({ done: 0, total: emailCheckCount });
+    try {
+      const report = await leadActions.checkEmails(emailPlan, (done) => setEmailProgress({ done, total: emailCheckCount }));
+      if (report.failed < emailCheckCount) toast.success(`Emails : ${emailCheckSummary(report)}`);
+      if (report.failed) toast.error(`${report.failed} vérification(s) en échec`, "Relancez sur ces leads.");
+      setSelectedIds(new Set());
+      await reload();
+    } finally {
+      setEmailProgress(null);
     }
   };
 
@@ -337,6 +356,9 @@ export default function LeadsCRM() {
             <option value="all">Avec ou sans email</option>
             <option value="yes">Avec email</option>
             <option value="no">Sans email</option>
+            <option value="unchecked">Email non vérifié</option>
+            <option value="valid">Email vérifié</option>
+            <option value="invalid">Email invalide</option>
             <option value="phone_only">Téléphone seulement</option>
           </select>
           <label className="relative">
@@ -366,6 +388,9 @@ export default function LeadsCRM() {
               </div>
             )}
           </div>
+          <button disabled={Boolean(emailProgress) || !emailCheckCount} onClick={checkSelectedEmails} title={`${emailPlan.verify.length} à vérifier, ${emailPlan.search.length} à chercher sur le site`} className="snap-button-secondary disabled:opacity-50">
+            <MailCheck size={16} />{emailProgress ? `Emails ${emailProgress.done}/${emailProgress.total}` : `Vérifier emails (${emailCheckCount})`}
+          </button>
           <button disabled={launchingBatch || !campaignReady.length} onClick={launchSelectedCampaigns} className="snap-button-secondary disabled:opacity-50">
             <Rocket size={16} />{launchingBatch ? "Lancement…" : `Lancer campagne (${campaignReady.length})`}
           </button>
@@ -438,6 +463,7 @@ export default function LeadsCRM() {
                   <div className="flex flex-col items-start gap-1">
                     <CampaignBadge status={lead.campaign_status ?? "not_started"} />
                     {isPhoneOnly(lead) && <PhoneOnlyBadge />}
+                    {lead.email && ["invalid_syntax", "no_mx"].includes(lead.email_status) && <span className="text-[11px] font-semibold text-destructive">{emailStatusLabels[lead.email_status]}</span>}
                   </div>
                   <div className="mono text-xs text-muted">
                     {lead.campaign_last_event_at ? formatLeadDate(lead.campaign_last_event_at) : "Jamais"}

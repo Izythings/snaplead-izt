@@ -1,7 +1,7 @@
 import type { CampaignStatus } from "../domain/shared/types";
 
 const labels: Record<CampaignStatus, string> = {
-  not_started: "Sans email",
+  not_started: "Non lancée",
   ready: "Prêt",
   queued: "En file",
   sent: "J0 envoyé",
