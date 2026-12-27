@@ -1,7 +1,9 @@
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 export type CaptureStatus = "pending" | "processing" | "done" | "failed";
-export type LeadStatus = "identified" | "enriched" | "actionable" | "contacted" | "archived";
+export type LeadStatus = "identified" | "enriched" | "actionable" | "contacted" | "interested" | "won" | "lost" | "archived";
+export type ActivityKind = "call" | "email" | "meeting" | "note";
+export type ActivityOutcome = "no_answer" | "callback" | "interested" | "demo" | "not_interested" | "signed";
 export type QualificationStatus = "pending" | "qualified" | "failed";
 export type DigitalSegment = "mature_visible" | "gbp_sans_site" | "invisible" | "inconnu";
 export type SuggestedOffer = "crm" | "package_site_crm" | "crm_low_prio" | "manuel";
@@ -89,6 +91,8 @@ export type Lead = {
   email_prospection: string | null;
   status: LeadStatus;
   notes: string | null;
+  next_action_at: string | null;
+  next_action: string | null;
   pushed_at: string | null;
   is_from_photo: boolean;
   parent_lead_id: string | null;
@@ -129,6 +133,15 @@ export type Lead = {
   suggested_offer: SuggestedOffer | null;
   digital_checked_at: string | null;
   user_id: string;
+};
+
+export type LeadActivity = {
+  id: string;
+  created_at: string;
+  lead_id: string;
+  kind: ActivityKind;
+  outcome: ActivityOutcome | null;
+  body: string | null;
 };
 
 export type LeadWithCapture = Lead & { captures?: Capture | null };

@@ -2,7 +2,9 @@
 
 ## Product
 
-Scovi is a single-user B2B prospecting CRM.
+Scovi is a single-user B2B prospecting CRM. Pablo uses it as his personal CRM for KarayCRM prospects, on desktop and phone.
+
+Terrain photos are hidden from the UI since 27/12/2026 (`PHOTO_CAPTURE_ENABLED = false` in `src/domain/shared/constants.ts`). Code, tables and Edge Functions stay in place.
 
 It ingests:
 
@@ -166,6 +168,7 @@ The migrations are the source of truth:
 008_legacy_capture_storage_paths.sql
 009_directory_import.sql
 010_email_discovery.sql
+011_follow_ups.sql
 ```
 
 Important `leads` field groups:
@@ -178,7 +181,12 @@ Important `leads` field groups:
 - company qualification: status, score, reason and timestamp;
 - contact qualification: status, score, role, reason and timestamp;
 - campaign: status, timestamps, error and n8n execution ID;
+- follow-up: `next_action_at` (calendar day), `next_action`;
 - sales content: summary, angle, call script and cold email.
+
+Lead `status`: `identified | enriched | actionable | contacted | interested | won | lost | archived`. The last three are closed: never in the agenda, never campaign-ready.
+
+`lead_activities` is the exchange history (`call|email|meeting|note`, outcome, body). Always write through the `log_lead_activity` RPC: it saves the exchange, status and next action in one transaction.
 
 Qualification status values:
 
@@ -251,6 +259,12 @@ Builds a call plan from current leads and generated sales content.
 
 ## UI Expectations
 
+### Aujourd'hui (home)
+
+Rules live in `src/domain/leads/followUp.ts`. Each open lead appears in one group at most: replied, overdue, today, no next action, next 7 days, to start (5 max, one per company). Outcomes propose a status and a next action; weekend dates move to Monday.
+
+The n8n sequence does not read the lead status: closing a lead mid-sequence does not stop its follow-ups. The UI warns about it.
+
 ### Leads CRM
 
 Must support:
@@ -262,7 +276,7 @@ Must support:
 - separate line and unique-company counts;
 - responsive desktop and mobile behavior.
 
-The large filter panel is sticky only from the `md` breakpoint. Making it sticky on mobile can cover row controls.
+Search, status, email, campaign and sort stay visible; other filters are behind "Filtres". Campaigns launch from the selection bar only. The filter panel is not sticky.
 
 ### Lead Detail
 

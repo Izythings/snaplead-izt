@@ -2,21 +2,21 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
-  Bell,
   Camera,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
-  Home,
+  CalendarCheck,
   Menu,
+  Plus,
   Search,
   Settings,
-  Sparkles,
   UploadCloud,
   Users,
-  Wifi,
   X,
 } from "lucide-react";
+import LeadFormDialog from "./components/LeadFormDialog";
+import { PHOTO_CAPTURE_ENABLED } from "./domain/shared/constants";
 import { useSession } from "./hooks/useSession";
 import { supabase } from "./infrastructure/supabase/client";
 import Auth from "./pages/Auth";
@@ -35,9 +35,9 @@ const navGroups = [
   {
     label: "Navigation",
     items: [
-      { to: "/", label: "Tableau de bord", icon: Home },
-      { to: "/captures", label: "Captures", icon: Camera },
-      { to: "/leads", label: "Leads (CRM)", icon: Users },
+      { to: "/", label: "Aujourd'hui", icon: CalendarCheck },
+      { to: "/leads", label: "Leads", icon: Users },
+      ...(PHOTO_CAPTURE_ENABLED ? [{ to: "/captures", label: "Captures", icon: Camera }] : []),
       { to: "/plan", label: "Plan d'appel", icon: ClipboardList },
     ],
   },
@@ -50,21 +50,13 @@ const navGroups = [
   },
 ];
 
-const mobileNav = [
-  { to: "/", label: "Dashboard", icon: Home },
-  { to: "/leads", label: "Leads", icon: Users },
-  { to: "/import", label: "Capturer", icon: UploadCloud, featured: true },
-  { to: "/captures", label: "Captures", icon: Camera },
-  { to: "/plan", label: "Plan", icon: ClipboardList },
-];
-
 const routeMeta = [
-  { match: /^\/$/, title: "Tableau de bord · Scovi", description: "Pilotez les captures terrain, les leads qualifiés et l'activité commerciale." },
+  { match: /^\/$/, title: "Aujourd'hui · Scovi", description: "Relances, réponses et leads à démarrer." },
   { match: /^\/captures/, title: "Captures terrain · Scovi", description: "Retrouvez les photos terrain et leur statut de traitement." },
   { match: /^\/leads\/[^/]+/, title: "Détail du lead · Scovi", description: "Consultez l'enrichissement, les scores et les actions d'un lead." },
-  { match: /^\/leads/, title: "CRM Leads · Scovi", description: "Triez, filtrez et activez les leads issus du terrain." },
+  { match: /^\/leads/, title: "CRM Leads · Scovi", description: "Triez, filtrez et activez vos leads." },
   { match: /^\/plan/, title: "Plan d'appel · Scovi", description: "Exécutez le plan d'appel priorisé du jour." },
-  { match: /^\/import/, title: "Nouvelle capture · Scovi", description: "Ajoutez des photos terrain pour générer de nouveaux leads." },
+  { match: /^\/import/, title: "Importer · Scovi", description: "Importez des leads par CSV ou depuis l'annuaire." },
   { match: /^\/settings/, title: "Réglages · Scovi", description: "Configurez les intégrations CRM et les webhooks Scovi." },
 ];
 
@@ -77,7 +69,7 @@ function Brand({ compact = false }: { compact?: boolean }) {
       {!compact && (
         <span className="min-w-0">
           <span className="block font-display text-base font-semibold tracking-tight">Scovi</span>
-          <span className="block text-[11px] text-muted">Terrain → action</span>
+          <span className="block text-[11px] text-muted">Prospection KarayCRM</span>
         </span>
       )}
     </div>
@@ -118,13 +110,6 @@ function Sidebar({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
           </div>
         ))}
       </div>
-      {!collapsed && (
-        <div className="m-3 rounded-lg border border-sidebar-border bg-secondary/60 p-3">
-          <Sparkles size={17} className="mb-2 text-ember" aria-hidden="true" />
-          <div className="text-xs font-semibold">Astuce terrain</div>
-          <p className="mt-1 text-[11px] leading-4 text-muted">Cadrez l'enseigne et le numéro de téléphone pour améliorer le score.</p>
-        </div>
-      )}
       <button onClick={() => supabase.auth.signOut()} className="m-3 min-h-11 rounded-md text-xs font-semibold text-muted transition-colors hover:bg-accent hover:text-foreground">
         {collapsed ? "↪" : "Déconnexion"}
       </button>
@@ -135,6 +120,8 @@ function Sidebar({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
 function AppLayout({ userEmail }: { userEmail: string }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [search, setSearch] = useState("");
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -176,23 +163,21 @@ function AppLayout({ userEmail }: { userEmail: string }) {
             <button onClick={() => setCollapsed((value) => !value)} className="hidden h-9 w-9 place-items-center rounded-md text-muted hover:bg-accent hover:text-foreground md:grid" aria-label={collapsed ? "Déplier la barre latérale" : "Réduire la barre latérale"}>
               {collapsed ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
             </button>
-            <div className="hidden items-center gap-2 text-xs text-muted lg:flex">
-              <Wifi size={14} className="text-success" />
-              Connecté
+            <form
+              role="search"
+              onSubmit={(event) => {
+                event.preventDefault();
+                navigate(`/leads?q=${encodeURIComponent(search.trim())}`);
+              }}
+              className="relative ml-auto w-full max-w-sm"
+            >
+              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
+              <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Rechercher un lead" placeholder="Rechercher un lead" className="snap-input pl-9 pr-3 text-base sm:text-sm" />
+            </form>
+            <div className="hidden shrink-0 md:block">
+              <button type="button" onClick={() => setCreating(true)} className="snap-button"><Plus size={16} />Nouveau lead</button>
             </div>
-            <button className="ml-auto hidden h-9 w-full max-w-sm items-center gap-2 rounded-md border border-border bg-input px-3 text-left text-sm text-muted transition-colors hover:border-ember/30 lg:flex" aria-label="Recherche globale">
-              <Search size={16} />
-              <span>Rechercher</span>
-              <kbd className="ml-auto rounded border border-border px-1.5 py-0.5 text-[10px]">⌘K</kbd>
-            </button>
-            <NavLink to="/import" className="ml-auto hidden min-h-9 items-center gap-2 rounded-md bg-ember px-3 text-sm font-bold text-[oklch(var(--ember-foreground))] shadow-[var(--shadow-ember)] md:inline-flex lg:ml-2">
-              <Camera size={16} />
-              Nouvelle capture
-            </NavLink>
-            <button className="grid h-11 w-11 place-items-center rounded-md text-muted hover:bg-accent hover:text-foreground" aria-label="Notifications">
-              <Bell size={19} />
-            </button>
-            <span className="grid h-8 w-8 place-items-center rounded-full bg-secondary font-display text-xs font-bold uppercase text-ember" aria-label="Profil utilisateur">
+            <span className="hidden h-8 w-8 shrink-0 place-items-center rounded-full md:grid bg-secondary font-display text-xs font-bold uppercase text-ember" aria-label="Profil utilisateur">
               {userEmail.slice(0, 2)}
             </span>
           </header>
@@ -208,7 +193,7 @@ function AppLayout({ userEmail }: { userEmail: string }) {
               <Routes>
                 <Route path="/" element={<Dashboard />} />
                 <Route path="/import" element={<Import />} />
-                <Route path="/captures" element={<Captures />} />
+                {PHOTO_CAPTURE_ENABLED && <Route path="/captures" element={<Captures />} />}
                 <Route path="/leads" element={<LeadsCRM />} />
                 <Route path="/leads/:id" element={<LeadDetail />} />
                 <Route path="/plan" element={<PlanAttaque />} />
@@ -220,13 +205,15 @@ function AppLayout({ userEmail }: { userEmail: string }) {
       </div>
 
       <AnimatedDock
-        items={mobileNav.map((item) => ({
-          to: item.to,
-          label: item.label,
-          icon: <item.icon size={20} aria-hidden="true" />,
-          featured: item.featured,
-        }))}
+        items={[
+          { to: "/", label: "Aujourd'hui", icon: <CalendarCheck size={20} aria-hidden="true" /> },
+          { to: "/leads", label: "Leads", icon: <Users size={20} aria-hidden="true" /> },
+          { label: "Nouveau lead", onClick: () => setCreating(true) },
+          { to: "/plan", label: "Plan", icon: <ClipboardList size={20} aria-hidden="true" /> },
+          { to: "/import", label: "Importer", icon: <UploadCloud size={20} aria-hidden="true" /> },
+        ]}
       />
+      {creating && <LeadFormDialog onClose={() => setCreating(false)} onSaved={(id) => navigate(`/leads/${id}`)} />}
     </div>
   );
 }

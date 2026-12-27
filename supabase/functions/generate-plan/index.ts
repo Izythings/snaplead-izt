@@ -66,7 +66,7 @@ Leads, already sorted with high activity first: ${JSON.stringify(prioritizedLead
     }).select("*").single();
     if (planError) throw planError;
     if (leadIds.length > 0) {
-      await supabase.from("leads").update({ status: "actionable" }).in("id", leadIds).neq("status", "contacted");
+      await supabase.from("leads").update({ status: "actionable" }).in("id", leadIds).in("status", ["identified", "enriched"]);
     }
     return json({ plan });
   } catch (error) {

@@ -1,8 +1,8 @@
-import type { DataGateway, LeadDetailData, WebhookConfigInput, WebhookSettingsData } from "../../application/ports/dataGateway";
+import type { DataGateway, LeadDetailData, LogActivityInput, WebhookConfigInput, WebhookSettingsData } from "../../application/ports/dataGateway";
 import { CaptureUploadError } from "../../application/services/importCapture";
 import type { DirectoryImportReport, DirectoryImportRequest } from "../../domain/leads/directoryImport";
 import { mergeReimportedLead } from "../../domain/leads/reimport";
-import type { AccountAccess, Capture, Lead, LeadWithCapture, Plan, WebhookConfig, WebhookLog } from "../../domain/shared/types";
+import type { AccountAccess, Capture, Lead, LeadActivity, LeadWithCapture, Plan, WebhookConfig, WebhookLog } from "../../domain/shared/types";
 import { supabase } from "./client";
 
 const LEAD_WITH_CAPTURE_SELECT = "*, captures(*)";
@@ -69,6 +69,32 @@ export const fetchLeadDetail = async (leadId: string): Promise<LeadDetailData> =
 
 export const updateLead = async (leadId: string, payload: Partial<Lead>) => {
   const { error } = await supabase.from("leads").update(payload).eq("id", leadId);
+  if (error) throw error;
+};
+
+export const createLead = async (payload: Partial<Lead>) => {
+  const user_id = await getCurrentAccountOwnerId();
+  const { data, error } = await supabase.from("leads").insert({ ...payload, user_id }).select("id").single();
+  if (error) throw error;
+  return data as { id: string };
+};
+
+export const fetchActivities = async (leadId: string) => {
+  const { data, error } = await supabase.from("lead_activities").select("*").eq("lead_id", leadId).order("created_at", { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as LeadActivity[];
+};
+
+export const logActivity = async (input: LogActivityInput) => {
+  const { error } = await supabase.rpc("log_lead_activity", {
+    p_lead_id: input.leadId,
+    p_kind: input.kind,
+    p_outcome: input.outcome,
+    p_body: input.body,
+    p_status: input.status,
+    p_next_action_at: input.nextActionAt,
+    p_next_action: input.nextAction,
+  });
   if (error) throw error;
 };
 
@@ -298,6 +324,9 @@ export const supabaseDataGateway: DataGateway = {
   fetchLeads,
   fetchLatestPlan,
   fetchLeadDetail,
+  createLead,
+  fetchActivities,
+  logActivity,
   updateLead,
   importLeads,
   markLeadPushed,
