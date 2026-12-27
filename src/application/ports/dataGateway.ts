@@ -39,7 +39,7 @@ export type DataGateway = {
   fetchLatestPlan(): Promise<Plan | null>;
   fetchLeadDetail(leadId: string): Promise<LeadDetailData>;
   updateLead(leadId: string, payload: Partial<Lead>): Promise<void>;
-  importLeads(payload: Array<Partial<Lead> & { import_key: string }>): Promise<{ imported: number }>;
+  importLeads(payload: Array<Partial<Lead> & { import_key: string }>): Promise<{ imported: number; updated: number; skipped: number }>;
   markLeadPushed(leadId: string): Promise<void>;
   invokeWebhookPush(body: Record<string, unknown>): Promise<unknown>;
   invokeSearchConfreres(leadId: string): Promise<{ created?: number }>;
