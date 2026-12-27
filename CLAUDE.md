@@ -64,7 +64,7 @@ Contact qualification uses:
 
 ### Campaigns
 
-- Campaign launch acts on contacts with an email and status `ready` or `failed`.
+- Campaign launch acts on contacts with an email and status `ready` or `failed`, and only when `email_status` is `valid` or `unchecked`.
 - Campaign launch requires an active `manual` webhook configuration pointing to the production n8n webhook.
 - Bulk launch must use the current explicit selection, not every filtered lead implicitly.
 - n8n workflow source: `Documents/scovi_cold_email_sequence.json`.
@@ -165,6 +165,7 @@ The migrations are the source of truth:
 007_revoked_member_account.sql
 008_legacy_capture_storage_paths.sql
 009_directory_import.sql
+010_email_discovery.sql
 ```
 
 Important `leads` field groups:
@@ -173,6 +174,7 @@ Important `leads` field groups:
 - contact identity: first name, last name, title, email, phone and LinkedIn;
 - grouping: `import_key`, `source_external_id`, `parent_lead_id`;
 - identification: `confidence_score`, `source_matching`;
+- email traceability: `email_source` (`capture|import|website|manual`), `email_source_url`, `email_status` (`unchecked|valid|invalid_syntax|no_mx|not_found`), `email_checked_at`;
 - company qualification: status, score, reason and timestamp;
 - contact qualification: status, score, role, reason and timestamp;
 - campaign: status, timestamps, error and n8n execution ID;
@@ -226,6 +228,17 @@ Receives status callbacks from n8n. Protected by Supabase JWT plus `CAMPAIGN_CAL
 
 Accepts `{ "naf": ["43.22A"], "departements": ["971"], "max_age_months": 12|null, "active_only": true, "max_results": 500 }`. Free public directory API, no secret, no paid call. Returns `{ found, created, alreadyPresent, ignored, ignoredReasons, totalAvailable, pagesFetched, truncated }`. Requires the Supabase JWT (deployed with JWT verification).
 
+### `find-email`
+
+Accepts `{ "lead_id": "uuid" }` (service role or authenticated account, like `enrich-digital`). Light crawl, no headless browser, no paid tool (no Hunter/Dropcontact, no PagesJaunes). Pure logic in `supabase/functions/_shared/email-discovery.ts` (unit-tested under Node); UI rules in `src/domain/leads/emailStatus.ts`.
+
+- A lead that already has an email is never overwritten: only syntax + MX are checked and `email_status` is updated.
+- Otherwise, with `website_url` (or `site_web`): fetch the home page + at most 3 candidate pages (contact, mentions legales, a-propos) found in its links; 8 s timeout and 500 KB max per page, explicit User-Agent, `robots.txt` Disallow respected.
+- Only pro addresses on the site's domain (or a subdomain) are kept; free mailboxes (gmail, orange...) are rejected unless identical to the email already entered at capture. Priority: `contact@` > direction/named > `devis@`/`info@` > others.
+- MX check through DNS-over-HTTPS (Cloudflare). Writes `email`, `email_source = 'website'`, `email_source_url`, `email_status`, `email_checked_at`. No email found: `email_status = 'not_found'` ("Telephone seulement" badge and filter, excluded from sequences).
+- `enrich-digital` calls it at the end inside a try/catch: a network error never fails `process-capture`.
+- Campaign eligibility: only `email_status` `valid` or `unchecked` (existing leads not yet checked stay eligible). `invalid_syntax`, `no_mx` and `not_found` are excluded in the UI (`canLaunchCampaign`) and server-side in `webhook-push` (422).
+
 ### `search-confreres`
 
 Uses Pappers to find active companies with the same NAF and department.
@@ -273,7 +286,7 @@ npm run test:unit
 npm run test:e2e
 
 supabase db push
-supabase functions deploy process-capture enrich-digital search-confreres generate-plan webhook-push campaign-status qualify-leads import-directory
+supabase functions deploy process-capture enrich-digital find-email search-confreres generate-plan webhook-push campaign-status qualify-leads import-directory
 ```
 
 Required Supabase secrets:
@@ -305,7 +318,7 @@ Not implemented:
 
 - email or phone enrichment of directory-imported companies (the public directory provides neither; contacts are directors without email);
 - automatic web search for official company websites;
-- website crawling for people or direct emails;
+- crawling of people's names; only public pro emails found on the company's own site are collected (see `find-email`);
 - Hunter/Dropcontact email verification;
 - PagesJaunes scraping;
 - teams, roles, billing or multi-tenant product behavior.

@@ -77,7 +77,25 @@ Deno.serve(async (req) => {
       .single();
     if (updateError) throw updateError;
 
-    return json({ lead: enrichedLead });
+    // Recherche d'email pro depuis le site (DEV-31) : best effort, ne doit jamais faire échouer l'enrichissement.
+    let finalLead = enrichedLead;
+    try {
+      const response = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/find-email`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`,
+        },
+        body: JSON.stringify({ lead_id: lead.id }),
+        signal: AbortSignal.timeout(45000),
+      });
+      if (response.ok) finalLead = (await response.json()).lead ?? enrichedLead;
+      else console.error("find-email failed", response.status);
+    } catch (emailError) {
+      console.error("find-email failed", emailError);
+    }
+
+    return json({ lead: finalLead });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return json({ error: message }, error instanceof AuthenticationError ? 401 : 500);

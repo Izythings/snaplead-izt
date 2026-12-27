@@ -1,5 +1,6 @@
 import { adminClient, authenticatedAccount, AuthenticationError } from "../_shared/api.ts";
 import { corsHeaders, json } from "../_shared/cors.ts";
+import { isEmailCampaignEligible } from "../_shared/email-discovery.ts";
 
 const defaultPayload = (lead: any) => ({
   source: "leadsnap",
@@ -89,6 +90,10 @@ Deno.serve(async (req) => {
       const { data, error } = await supabase.from("leads").select("*, captures(*)").eq("id", body.lead_id).eq("user_id", accountOwnerId).single();
       if (error) throw error;
       lead = data;
+    }
+
+    if (isCampaign && !body.test && !isEmailCampaignEligible(lead.email_status)) {
+      return json({ error: "Email non vérifié (syntaxe ou MX invalide) : lead exclu de la campagne." }, 422);
     }
 
     let query = supabase.from("webhook_configs").select("*").eq("user_id", accountOwnerId).eq("is_active", true);
