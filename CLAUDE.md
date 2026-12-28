@@ -93,6 +93,7 @@ Pablo does not have time to prospect: this is the main path, everything else is 
 - One situation of their trade, one KarayCRM feature, one short question about how they work. 45 to 95 words, no price, no offer, no link. The Calendly link only appears in the first follow-up.
 - Banned wording lives in `BANNED` (`outreach.ts`). The old "je sais que vous recevez beaucoup de mails" opening is retired.
 - Signature, origin of the address and opt-out are added by code, never by the model. They are legally required for B2B prospecting.
+- Sent as text + light HTML (`emailHtml`): short paragraphs, signature, small legal line. No banner, image or button: it must look like a personal email.
 - `Bonjour,` without a name: the gender and the actual reader are unknown.
 
 ## Current User Flow
