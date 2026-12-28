@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  addBusinessDays, buildDigest, buildDraftPrompt, buildGmailSend, composeEmail, dailyNewLimit, draftProblem, fallbackDraft, htmlToText,
+  addBusinessDays, airOut, buildDigest, buildDraftPrompt, buildGmailSend, composeEmail, dailyNewLimit, draftProblem, emailHtml, fallbackDraft, htmlToText,
   inSendWindow, isWorkDay, obviousReplyKind, parisDay, parisDayStart, parseGmailMessage, readableName, replyNotification, stripQuoted, tradeOf,
 } from "../../supabase/functions/_shared/outreach.ts";
 
@@ -79,10 +79,13 @@ const decode = (raw: string) => Buffer.from(raw, "base64url").toString("latin1")
 
 test("message Gmail : accents, fil de réponse, pas d'injection d'en-tête", () => {
   const first = decode(buildGmailSend({ to: "a@b.fr", subject: "vos dépannages à Évry", body: "Été\nfin" }).raw);
-  const [head, body] = first.split("\r\n\r\n");
+  const head = first.split("\r\n\r\n")[0];
+  const parts = first.split("--=_scovi_alternative").slice(1, 3).map((part) => Buffer.from(part.split("\r\n\r\n")[1].replace(/\r\n/g, ""), "base64").toString());
   const subject = head.match(/Subject: ([\s\S]*?)\r\nMIME/)![1].split("\r\n ").map((part) => Buffer.from(part.slice(10, -2), "base64").toString()).join("");
   assert.equal(subject, "vos dépannages à Évry");
-  assert.equal(Buffer.from(body.replace(/\r\n/g, ""), "base64").toString(), "Été\r\nfin");
+  assert.equal(parts[0], "Été\r\nfin");
+  assert.match(parts[1], /Été<br>fin/);
+  assert.ok(first.endsWith("--=_scovi_alternative--"));
   const reply = buildGmailSend({ to: "a@b.fr", subject: "x", body: "y", threadId: "t1", inReplyTo: "<id@mail>" });
   assert.equal(reply.threadId, "t1");
   assert.match(decode(reply.raw), /In-Reply-To: <id@mail>\r\nReferences: <id@mail>/);
@@ -126,6 +129,26 @@ test("html vers texte", () => assert.equal(htmlToText("<head><title>x</title></h
 test("noms de l'annuaire lisibles", () => {
   assert.equal(readableName("FROID ALPIN SARL"), "Froid Alpin SARL");
   assert.equal(readableName("SAINT-ÉTIENNE"), "Saint-Étienne");
+  assert.equal(readableName("HF VENTIL"), "HF Ventil");
   assert.equal(readableName("iClim Pro"), "iClim Pro");
   assert.equal(readableName(null), null);
+});
+
+test("un bloc compact est aéré, la question finale à part, sans perdre un mot", () => {
+  const text = "Je suis Pablo, j'ai créé KarayCRM. Le client signe sur le téléphone. Il reçoit le rapport par mail. Et vous, comment faites-vous ?";
+  const aired = airOut(text);
+  assert.equal(aired.split("\n\n").length, 3);
+  assert.ok(aired.endsWith("\n\nEt vous, comment faites-vous ?"));
+  assert.equal(aired.replace(/\s+/g, " "), text);
+  assert.equal(airOut("Un.\n\nDeux ?"), "Un.\n\nDeux ?");
+  assert.equal(airOut("Tout sur karaycrm.fr, dès 7 h 30. Ça vous parle ?"), "Tout sur karaycrm.fr, dès 7 h 30. Ça vous parle ?");
+});
+
+test("le HTML garde le texte, échappe le contenu et reste sans image", () => {
+  const html = emailHtml(composeEmail(2, "A & B <script>x</script> ?", { email_source: "import" }));
+  assert.match(html, /A &amp; B &lt;script&gt;/);
+  assert.match(html, /<strong>Pablo Zobda<\/strong>/);
+  assert.match(html, /href="https:\/\/calendly\.com\/pablo-karaycrm\/30min"/);
+  assert.match(html, /font-size:12px[^>]*>Votre adresse vient d'un annuaire/);
+  assert.doesNotMatch(html, /<img|<script/);
 });
