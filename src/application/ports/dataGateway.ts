@@ -1,5 +1,18 @@
+import type { AutopilotChanges, AutopilotPreview, AutopilotState } from "../../domain/leads/autopilot";
 import type { DirectoryImportReport, DirectoryImportRequest } from "../../domain/leads/directoryImport";
-import type { AccountAccess, Capture, Lead, LeadWithCapture, Plan, WebhookConfig, WebhookLog, WebhookTrigger } from "../../domain/shared/types";
+import type { AccountAccess, ActivityKind, ActivityOutcome, Capture, Lead, LeadActivity, LeadStatus, LeadWithCapture, Plan, WebhookConfig, WebhookLog, WebhookTrigger } from "../../domain/shared/types";
+
+export type LogActivityInput = {
+  leadId: string;
+  kind: ActivityKind;
+  outcome: ActivityOutcome | null;
+  body: string;
+  /** null : statut inchangé. */
+  status: LeadStatus | null;
+  /** Remplace toujours la prochaine action. null l'efface. */
+  nextActionAt: string | null;
+  nextAction: string;
+};
 
 export type LeadDetailData = {
   lead: LeadWithCapture | null;
@@ -38,13 +51,20 @@ export type DataGateway = {
   fetchLeads(onlyPhoto?: boolean): Promise<LeadWithCapture[]>;
   fetchLatestPlan(): Promise<Plan | null>;
   fetchLeadDetail(leadId: string): Promise<LeadDetailData>;
+  createLead(payload: Partial<Lead>): Promise<{ id: string }>;
+  fetchActivities(leadId: string): Promise<LeadActivity[]>;
+  logActivity(input: LogActivityInput): Promise<void>;
   updateLead(leadId: string, payload: Partial<Lead>): Promise<void>;
   importLeads(payload: Array<Partial<Lead> & { import_key: string }>): Promise<{ imported: number; updated: number; skipped: number }>;
   markLeadPushed(leadId: string): Promise<void>;
   invokeWebhookPush(body: Record<string, unknown>): Promise<unknown>;
   invokeSearchConfreres(leadId: string): Promise<{ created?: number }>;
   invokeQualifyLeads(leadIds: string[], scope: "lead" | "contacts" | "both"): Promise<{ qualified?: number }>;
+  invokeFindEmail(leadId: string): Promise<Lead>;
   invokeImportDirectory(request: DirectoryImportRequest): Promise<DirectoryImportReport>;
+  fetchAutopilot(): Promise<AutopilotState>;
+  updateAutopilot(userId: string, changes: AutopilotChanges): Promise<void>;
+  previewAutopilot(): Promise<AutopilotPreview>;
   invokeGeneratePlan(): Promise<unknown>;
   uploadCapturePhoto(photo: CaptureUploadInput): Promise<{ id: string }>;
   processCapture(captureId: string): Promise<void>;

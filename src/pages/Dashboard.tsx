@@ -1,85 +1,86 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Camera, CheckCircle2, ClipboardList, Flame, Plus, Users } from "lucide-react";
-import CaptureCard from "../components/CaptureCard";
-import LeadCard from "../components/LeadCard";
-import StatCard from "../components/StatCard";
-import { useCaptures } from "../hooks/useCaptures";
+import { Mail, PencilLine, Phone } from "lucide-react";
+import { AutopilotStrip } from "../components/AutopilotPanel";
+import LogActivityDialog from "../components/LogActivityDialog";
+import StatusBadge from "../components/StatusBadge";
+import { contactName } from "../domain/leads/contact";
+import { buildAgenda, formatDueDay, toDay } from "../domain/leads/followUp";
+import { leadName, phoneHref } from "../domain/leads/lead";
+import type { LeadWithCapture } from "../domain/shared/types";
 import { useLeads } from "../hooks/useLeads";
-import { relevanceScore } from "../domain/leads/relevance";
+
+const iconButton = "grid h-11 w-11 shrink-0 place-items-center rounded-md text-muted hover:bg-accent hover:text-ember";
+
+function AgendaRow({ lead, detail, late = false, onLog }: { lead: LeadWithCapture; detail: string; late?: boolean; onLog: () => void }) {
+  const person = lead.contact_first_name || lead.contact_last_name || lead.dirigeant ? contactName(lead) : null;
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
+      <Link to={`/leads/${lead.id}`} className="group min-w-0 flex-1 basis-48">
+        <span className="block truncate font-semibold group-hover:text-ember">{leadName(lead)}</span>
+        <span className="mt-0.5 block truncate text-sm text-muted">{[person, lead.ville || lead.departement].filter(Boolean).join(" · ")}</span>
+      </Link>
+      <span className={`text-sm sm:w-60 ${late ? "text-destructive" : "text-muted"}`}>{detail}</span>
+      <span className="hidden w-28 md:block"><StatusBadge status={lead.status} /></span>
+      <span className="ml-auto flex items-center justify-end sm:w-48">
+        {lead.telephone && <a href={phoneHref(lead.telephone)} className={iconButton} aria-label={`Appeler ${leadName(lead)}`}><Phone size={18} /></a>}
+        {lead.email && <a href={`mailto:${lead.email}`} className={iconButton} aria-label={`Écrire à ${leadName(lead)}`}><Mail size={18} /></a>}
+        <button type="button" onClick={onLog} className="snap-button-secondary ml-1" aria-label={`Noter un échange avec ${leadName(lead)}`}><PencilLine size={16} />Noter</button>
+      </span>
+    </li>
+  );
+}
 
 export default function Dashboard() {
-  const { captures } = useCaptures();
-  const { leads } = useLeads();
-  const photoLeads = leads.filter((lead) => lead.is_from_photo);
-  const contacted = leads.filter((lead) => lead.status === "contacted");
-  const hotLeads = leads.filter((lead) => relevanceScore(lead) >= 0.7 && lead.status !== "contacted" && lead.status !== "archived");
+  const { leads, loading, reload } = useLeads();
+  const [logging, setLogging] = useState<LeadWithCapture | null>(null);
+  const today = toDay(new Date());
+  const agenda = buildAgenda(leads, today);
+  const due = agenda.replied.length + agenda.overdue.length + agenda.today.length;
+  const dueDetail = (lead: LeadWithCapture) => [lead.next_action, lead.next_action_at && formatDueDay(lead.next_action_at, today)].filter(Boolean).join(" · ");
+
+  const groups: Array<{ title: string; leads: LeadWithCapture[]; detail: (lead: LeadWithCapture) => string; late?: boolean }> = [
+    { title: "Ils ont répondu", leads: agenda.replied, detail: () => "Réponse à ton email" },
+    { title: "En retard", leads: agenda.overdue, detail: dueDetail, late: true },
+    { title: "Aujourd'hui", leads: agenda.today, detail: (lead) => lead.next_action || "À relancer" },
+    { title: "Sans prochaine action", leads: agenda.unplanned, detail: () => "Aucune relance prévue" },
+    { title: "Les 7 prochains jours", leads: agenda.upcoming, detail: dueDetail },
+    { title: "À démarrer", leads: agenda.toStart, detail: () => "Jamais contacté" },
+  ];
 
   return (
     <div>
-      <header className="mb-7 flex flex-col gap-4 border-b border-border pb-6 md:flex-row md:items-end md:justify-between">
-        <div>
-          <div className="snap-label text-ember">Du terrain à l'action</div>
-          <h1 className="mt-2 text-xl md:text-[30px]">Tableau de bord</h1>
-          <p className="snap-copy mt-2 max-w-2xl text-sm md:text-base">Suivez les signaux capturés, priorisez les leads chauds et lancez vos appels.</p>
-        </div>
-        <div className="flex gap-2">
-          <Link to="/plan" className="snap-button-secondary">
-            <ClipboardList size={17} />
-            Plan d'appel
-          </Link>
-          <Link to="/import" className="snap-button">
-            <Plus size={17} />
-            Nouvelle capture
-          </Link>
-        </div>
+      <header className="mb-6">
+        <h1 className="text-xl md:text-[30px]">Aujourd'hui</h1>
+        <p className="mt-1 text-sm text-muted first-letter:uppercase md:text-base">
+          {new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}
+          {!loading && (due ? ` · ${due} lead${due > 1 ? "s" : ""} à traiter` : " · rien en attente")}
+        </p>
       </header>
+      <AutopilotStrip />
 
-      <section className="mb-7 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Captures" value={captures.length} icon={Camera} />
-        <StatCard label="Leads terrain" value={photoLeads.length} icon={Users} />
-        <StatCard label="Leads chauds" value={hotLeads.length} icon={Flame} delta={hotLeads.length ? "À traiter aujourd'hui" : undefined} />
-        <StatCard label="Contactés" value={contacted.length} icon={CheckCircle2} />
-      </section>
-
-      <div className="grid gap-8 xl:grid-cols-[0.9fr_1.1fr]">
-        <section>
-          <div className="mb-3 flex items-center justify-between">
-            <div>
-              <div className="snap-label">Terrain</div>
-              <h2 className="mt-1 text-lg md:text-xl">Captures récentes</h2>
-            </div>
-            <Link to="/captures" className="min-h-11 py-3 text-sm font-semibold text-ember hover:underline">Tout voir</Link>
-          </div>
-          {captures.length ? (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
-              {captures.slice(0, 3).map((capture) => <CaptureCard key={capture.id} capture={capture} />)}
-            </div>
-          ) : (
-            <div className="snap-panel grid min-h-56 place-items-center p-6 text-center">
-              <div>
-                <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-secondary text-muted"><Camera size={22} /></span>
-                <h3 className="mt-4 text-lg">Aucune capture aujourd'hui</h3>
-                <p className="mt-1 text-sm text-muted">Prenez votre première photo pour générer un lead.</p>
-                <Link to="/import" className="snap-button mt-4">Capturer</Link>
-              </div>
-            </div>
-          )}
-        </section>
-
-        <section>
-          <div className="mb-3 flex items-center justify-between">
-            <div>
-              <div className="snap-label">Priorité</div>
-              <h2 className="mt-1 text-lg md:text-xl">Leads à activer</h2>
-            </div>
-            <Link to="/leads" className="min-h-11 py-3 text-sm font-semibold text-ember hover:underline">Ouvrir le CRM</Link>
-          </div>
-          <div className="space-y-2">
-            {(hotLeads.length ? hotLeads : leads).slice(0, 6).map((lead) => <LeadCard key={lead.id} lead={lead} />)}
-            {leads.length === 0 && <div className="snap-panel p-6 text-center text-sm text-muted">Aucun lead disponible.</div>}
-          </div>
-        </section>
-      </div>
+      {loading && leads.length === 0 ? (
+        <div className="snap-panel p-6 text-muted" role="status">Chargement</div>
+      ) : leads.length === 0 ? (
+        <div className="snap-panel p-8 text-center">
+          <h2 className="text-lg">Aucun lead</h2>
+          <p className="mt-1 text-sm text-muted">Ajoute un lead à la main ou importe une liste.</p>
+          <Link to="/import" className="snap-button mt-4">Importer</Link>
+        </div>
+      ) : (
+        <div className="space-y-7">
+          {groups.filter((group) => group.leads.length > 0).map((group) => (
+            <section key={group.title} aria-label={group.title}>
+              <h2 className="mb-2 flex items-baseline gap-2 text-base">{group.title}<span className="mono text-sm font-normal text-muted">{group.leads.length}</span></h2>
+              <ul className="snap-panel divide-y divide-border">
+                {group.leads.map((lead) => <AgendaRow key={lead.id} lead={lead} detail={group.detail(lead)} late={group.late} onLog={() => setLogging(lead)} />)}
+              </ul>
+            </section>
+          ))}
+          <Link to="/leads" className="inline-block min-h-11 py-3 text-sm font-semibold text-ember hover:underline">Voir tous les leads ({leads.length})</Link>
+        </div>
+      )}
+      {logging && <LogActivityDialog lead={logging} onClose={() => setLogging(null)} onSaved={reload} />}
     </div>
   );
 }

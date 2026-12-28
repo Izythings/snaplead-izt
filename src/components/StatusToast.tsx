@@ -1,6 +1,5 @@
 import { createContext, useContext, useMemo, useState } from "react";
 import { CheckCircle2, CircleAlert, Info, X } from "lucide-react";
-import { supabase } from "../infrastructure/supabase/client";
 
 type ToastKind = "success" | "error" | "info";
 
@@ -12,7 +11,6 @@ type Toast = {
 };
 
 type ToastContextValue = {
-  last: Toast | null;
   pushToast: (toast: Omit<Toast, "id">) => void;
   success: (message: string) => void;
   error: (message: string, reason?: unknown) => void;
@@ -37,12 +35,10 @@ export const useToast = () => {
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [last, setLast] = useState<Toast | null>(null);
 
   const value = useMemo<ToastContextValue>(() => {
     const pushToast = (toast: Omit<Toast, "id">) => {
       const next = { ...toast, id: crypto.randomUUID() };
-      setLast(next);
       setToasts((current) => [next, ...current].slice(0, 3));
       window.setTimeout(() => {
         setToasts((current) => current.filter((item) => item.id !== next.id));
@@ -50,19 +46,17 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     };
 
     return {
-      last,
       pushToast,
       success: (message) => pushToast({ kind: "success", title: "OK", message }),
       error: (message, reason) => pushToast({ kind: "error", title: "KO", message: [message, reasonText(reason)].filter(Boolean).join(" · ") }),
       info: (message) => pushToast({ kind: "info", title: "Info", message }),
     };
-  }, [last]);
+  }, []);
 
   return (
     <ToastContext.Provider value={value}>
       {children}
       <ToastStack toasts={toasts} dismiss={(id) => setToasts((current) => current.filter((item) => item.id !== id))} />
-      <StatusBar last={last} />
     </ToastContext.Provider>
   );
 }
@@ -88,29 +82,6 @@ function ToastStack({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: string
           </div>
         );
       })}
-    </div>
-  );
-}
-
-function StatusBar({ last }: { last: Toast | null }) {
-  const supabaseHost = new URL(import.meta.env.VITE_SUPABASE_URL || "https://supabase.local").hostname;
-  const statusColor = last?.kind === "error" ? "bg-destructive" : last?.kind === "success" ? "bg-success" : "bg-ember";
-
-  return (
-    <div className="fixed inset-x-0 bottom-0 z-40 hidden border-t border-border bg-sidebar/95 px-4 py-2 text-xs backdrop-blur md:block">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className={`h-2 w-2 rounded-full ${statusColor}`} />
-          <span className="font-medium">Session sécurisée</span>
-          <span className="text-muted">Supabase: {supabaseHost}</span>
-        </div>
-        <div className="min-w-0 truncate text-muted">
-          {last ? `${last.title}: ${last.message ?? ""}` : "Prêt"}
-        </div>
-        <button onClick={() => supabase.auth.signOut()} className="text-muted hover:text-ink">
-          Reset session
-        </button>
-      </div>
     </div>
   );
 }

@@ -1,0 +1,606 @@
+{
+  "name": "Scovi, pilote automatique",
+  "nodes": [
+    {
+      "parameters": {
+        "width": 620,
+        "height": 330,
+        "content": "## Scovi, pilote automatique\n\nScovi choisit et rédige. Ce flux poste les mails, relève les réponses et t'écrit sur Telegram.\n\n**À brancher une fois :**\n1. Un nœud « Scovi : … » : credential **Header Auth**, nom `x-autopilot-secret`, valeur = `AUTOPILOT_SECRET` de Supabase. La même pour tous les nœuds Scovi.\n2. Les nœuds « Gmail : … » : credential **Gmail OAuth2** de pablo@karaycrm.fr.\n3. « M'écrire » : credential **Telegram** et ton Chat ID.\n4. Active le flux, puis allume le pilote dans Scovi, Réglages.\n\nNe règle pas de nouvel essai sur « Scovi : quoi envoyer ? » ni « Gmail : envoyer »."
+      },
+      "id": "scovi-01",
+      "name": "À lire",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -420
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/15 8-17 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "scovi-02",
+      "name": "Toutes les 15 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://nldbxalrganeagpoyzgt.supabase.co/functions/v1/autopilot",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ action: 'tick' }) }}",
+        "options": {
+          "timeout": 170000
+        }
+      },
+      "id": "scovi-03",
+      "name": "Scovi : quoi envoyer ?",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c3",
+              "leftValue": "={{ Boolean($json.send) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "scovi-04",
+      "name": "Un mail à envoyer ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.send.gmail) }}",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2"
+      },
+      "id": "scovi-05",
+      "name": "Gmail : envoyer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "url": "=https://gmail.googleapis.com/gmail/v1/users/me/messages/{{ $json.id }}?format=metadata&metadataHeaders=Message-ID",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2"
+      },
+      "id": "scovi-06",
+      "name": "Gmail : identifiant du fil",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        -100
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://nldbxalrganeagpoyzgt.supabase.co/functions/v1/autopilot",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ action: 'sent', message_id: $('Scovi : quoi envoyer ?').first().json.send.message_id, gmail_id: $('Gmail : envoyer').first().json.id, gmail_thread_id: $('Gmail : envoyer').first().json.threadId, rfc_message_id: ($json.payload?.headers ?? []).find((h) => h.name.toLowerCase() === 'message-id')?.value ?? null }) }}",
+        "options": {
+          "timeout": 170000
+        }
+      },
+      "id": "scovi-07",
+      "name": "Scovi : envoyé",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        -100
+      ],
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://nldbxalrganeagpoyzgt.supabase.co/functions/v1/autopilot",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ action: 'failed', message_id: $('Scovi : quoi envoyer ?').first().json.send.message_id, http_status: Number($json.error?.status ?? $json.error?.httpCode ?? String($json.error?.message ?? $json.error ?? '').match(/\\b[45]\\d\\d\\b/)?.[0] ?? 0), error: String($json.error?.message ?? $json.error ?? '') }) }}",
+        "options": {
+          "timeout": 170000
+        }
+      },
+      "id": "scovi-08",
+      "name": "Scovi : échec",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        100
+      ],
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c8",
+              "leftValue": "={{ Boolean($json.notify) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "scovi-09",
+      "name": "À te dire ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "REMPLACE_PAR_TON_CHAT_ID",
+        "text": "={{ String($json.notify ?? $json.texts).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "scovi-10",
+      "name": "M'écrire",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1540,
+        320
+      ],
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/10 7-20 * * *"
+            }
+          ]
+        }
+      },
+      "id": "scovi-11",
+      "name": "Toutes les 10 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages?q=newer_than%3A3d%20-from%3Ame&maxResults=500",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2"
+      },
+      "id": "scovi-12",
+      "name": "Gmail : messages récents",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://nldbxalrganeagpoyzgt.supabase.co/functions/v1/autopilot",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ action: 'match', messages: $json.messages ?? [] }) }}",
+        "options": {
+          "timeout": 170000
+        }
+      },
+      "id": "scovi-13",
+      "name": "Scovi : lesquels nous répondent ?",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return ($input.first().json.ids ?? []).map((id) => ({ json: { id } }));"
+      },
+      "id": "scovi-14",
+      "name": "Un par un",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://gmail.googleapis.com/gmail/v1/users/me/messages/{{ $json.id }}?format=full",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2"
+      },
+      "id": "scovi-15",
+      "name": "Gmail : lire la réponse",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://nldbxalrganeagpoyzgt.supabase.co/functions/v1/autopilot",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ action: 'inbound', message: $json }) }}",
+        "options": {
+          "timeout": 170000
+        }
+      },
+      "id": "scovi-16",
+      "name": "Scovi : traiter la réponse",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        990,
+        460
+      ],
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "35 8 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "scovi-17",
+      "name": "Chaque matin",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://nldbxalrganeagpoyzgt.supabase.co/functions/v1/autopilot",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ action: 'digest' }) }}",
+        "options": {
+          "timeout": 170000
+        }
+      },
+      "id": "scovi-18",
+      "name": "Scovi : bilan",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "texts",
+        "options": {}
+      },
+      "id": "scovi-19",
+      "name": "Un message à la fois",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        440,
+        640
+      ]
+    }
+  ],
+  "connections": {
+    "Toutes les 15 min": {
+      "main": [
+        [
+          {
+            "node": "Scovi : quoi envoyer ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scovi : quoi envoyer ?": {
+      "main": [
+        [
+          {
+            "node": "Un mail à envoyer ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Un mail à envoyer ?": {
+      "main": [
+        [
+          {
+            "node": "Gmail : envoyer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail : envoyer": {
+      "main": [
+        [
+          {
+            "node": "Gmail : identifiant du fil",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Scovi : échec",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail : identifiant du fil": {
+      "main": [
+        [
+          {
+            "node": "Scovi : envoyé",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scovi : échec": {
+      "main": [
+        [
+          {
+            "node": "À te dire ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "À te dire ?": {
+      "main": [
+        [
+          {
+            "node": "M'écrire",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Toutes les 10 min": {
+      "main": [
+        [
+          {
+            "node": "Gmail : messages récents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail : messages récents": {
+      "main": [
+        [
+          {
+            "node": "Scovi : lesquels nous répondent ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scovi : lesquels nous répondent ?": {
+      "main": [
+        [
+          {
+            "node": "Un par un",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Un par un": {
+      "main": [
+        [
+          {
+            "node": "Gmail : lire la réponse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail : lire la réponse": {
+      "main": [
+        [
+          {
+            "node": "Scovi : traiter la réponse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scovi : traiter la réponse": {
+      "main": [
+        [
+          {
+            "node": "À te dire ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chaque matin": {
+      "main": [
+        [
+          {
+            "node": "Scovi : bilan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scovi : bilan": {
+      "main": [
+        [
+          {
+            "node": "Un message à la fois",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Un message à la fois": {
+      "main": [
+        [
+          {
+            "node": "M'écrire",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris",
+    "saveDataSuccessExecution": "none"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": []
+}

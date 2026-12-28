@@ -42,7 +42,7 @@ Per trade/zone group:
 - Recommended call order
 Tone: direct, pro, founder-led, not pushy. Mention physical sighting for main lead. Sector approach for confreres.
 Every script should anchor on KarayCRM's artisan-management use case and ask what they currently use for quotes/interventions/planning.
-Use the beta offer when useful: 6 months free, no commitment, no credit card, in exchange for field feedback.
+Do not mention prices or the beta offer.
 Return strict JSON:
 {
   "date": "YYYY-MM-DD",
@@ -66,7 +66,7 @@ Leads, already sorted with high activity first: ${JSON.stringify(prioritizedLead
     }).select("*").single();
     if (planError) throw planError;
     if (leadIds.length > 0) {
-      await supabase.from("leads").update({ status: "actionable" }).in("id", leadIds).neq("status", "contacted");
+      await supabase.from("leads").update({ status: "actionable" }).in("id", leadIds).in("status", ["identified", "enriched"]);
     }
     return json({ plan });
   } catch (error) {

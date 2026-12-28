@@ -4,29 +4,27 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
-  Building2,
   CalendarDays,
-  Check,
-  ExternalLink,
-  Flame,
   Mail,
+  MailCheck,
+  PencilLine,
   Phone,
   Rocket,
   Search,
-  Send,
+  SlidersHorizontal,
   Sparkles,
-  Users,
 } from "lucide-react";
 import CampaignBadge from "../components/CampaignBadge";
-import ConfidenceBadge from "../components/ConfidenceBadge";
 import LeadCard from "../components/LeadCard";
+import LogActivityDialog from "../components/LogActivityDialog";
 import PhoneOnlyBadge from "../components/PhoneOnlyBadge";
 import QualificationBadge from "../components/QualificationBadge";
-import StatCard from "../components/StatCard";
 import StatusBadge from "../components/StatusBadge";
 import { createLeadActions } from "../application/services/leadActions";
-import { canLaunchCampaign, isPhoneOnly } from "../domain/leads/emailStatus";
-import { activityOf, compareText, formatLeadDate, leadName, phoneHref, statusLabels, websiteHref } from "../domain/leads/lead";
+import { companyKey, emailCheckSummary, planEmailCheck } from "../domain/leads/emailCheck";
+import { canLaunchCampaign, emailStatusLabels, isPhoneOnly } from "../domain/leads/emailStatus";
+import { formatDueDay, toDay } from "../domain/leads/followUp";
+import { activityOf, compareText, formatLeadDate, leadName, phoneHref, statusLabels } from "../domain/leads/lead";
 import type { LeadStatus, LeadWithCapture } from "../domain/shared/types";
 import { useLeads } from "../hooks/useLeads";
 import { supabaseDataGateway } from "../infrastructure/supabase/repository";
@@ -44,6 +42,7 @@ const scoreOptions = [
 const sortOptions = [
   { value: "date-desc", label: "Plus récents" },
   { value: "date-asc", label: "Plus anciens" },
+  { value: "next-asc", label: "Prochaine action" },
   { value: "score-desc", label: "Score décroissant" },
   { value: "score-asc", label: "Score croissant" },
   { value: "confidence-desc", label: "Confiance décroissante" },
@@ -51,19 +50,16 @@ const sortOptions = [
   { value: "activity-asc", label: "Activité A-Z" },
 ];
 
-type SortField = "name" | "activity" | "score" | "confidence" | "date" | "status";
+type SortField = "name" | "activity" | "score" | "confidence" | "date" | "status" | "next";
 type SortDirection = "asc" | "desc";
 
 const parseSort = (sort: string): { field: SortField; direction: SortDirection } => {
   const [field, direction] = sort.split("-");
   return {
-    field: ["name", "activity", "score", "confidence", "date", "status"].includes(field) ? field as SortField : "date",
+    field: ["name", "activity", "score", "confidence", "date", "status", "next"].includes(field) ? field as SortField : "date",
     direction: direction === "asc" ? "asc" : "desc",
   };
 };
-
-const companyKey = (lead: LeadWithCapture) =>
-  lead.source_external_id || lead.siren || lead.raison_sociale || lead.nom_commercial || lead.id;
 
 const leadActions = createLeadActions(supabaseDataGateway);
 
@@ -72,10 +68,13 @@ export default function LeadsCRM() {
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [launching, setLaunching] = useState<Set<string>>(new Set());
+  const [logging, setLogging] = useState<LeadWithCapture | null>(null);
   const [launchingBatch, setLaunchingBatch] = useState(false);
   const [qualifying, setQualifying] = useState(false);
+  const [emailProgress, setEmailProgress] = useState<{ done: number; total: number } | null>(null);
   const [qualificationMenuOpen, setQualificationMenuOpen] = useState(false);
+
+  const today = toDay(new Date());
 
   const query = params.get("q") ?? "";
   const activity = params.get("activity") ?? "all";
@@ -92,6 +91,10 @@ export default function LeadsCRM() {
   const sort = params.get("sort") ?? "date-desc";
   const capture = params.get("capture") ?? "";
   const activeSort = parseSort(sort);
+
+  const extraFilters = [activity, naf, size, score, qualification, source].filter((value) => value !== "all").length + [from, to].filter(Boolean).length;
+  const [filtersOpen, setFiltersOpen] = useState(extraFilters > 0);
+  const hasFilters = [...params.keys()].some((key) => key !== "sort");
 
   const updateParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -126,6 +129,8 @@ export default function LeadsCRM() {
         lead.raison_sociale,
         lead.contact_first_name,
         lead.contact_last_name,
+        lead.dirigeant,
+        lead.notes,
         lead.email,
         lead.telephone,
         lead.ville,
@@ -140,11 +145,15 @@ export default function LeadsCRM() {
       if (source === "photo" && !lead.is_from_photo) return false;
       if (source === "import" && lead.is_from_photo) return false;
       if (source === "csv" && lead.source_matching !== "csv_import") return false;
+      if (source === "manual" && lead.source_matching !== "manual") return false;
       if (source === "directory" && lead.source_matching !== "directory_import") return false;
       if (qualification !== "all" && lead.company_qualification_status !== qualification) return false;
       if (campaign !== "all" && lead.campaign_status !== campaign) return false;
       if (email === "yes" && !lead.email) return false;
       if (email === "no" && lead.email) return false;
+      if (email === "unchecked" && !(lead.email && (lead.email_status ?? "unchecked") === "unchecked")) return false;
+      if (email === "valid" && lead.email_status !== "valid") return false;
+      if (email === "invalid" && !["invalid_syntax", "no_mx", "bounced"].includes(lead.email_status)) return false;
       if (email === "phone_only" && !isPhoneOnly(lead)) return false;
       if (status !== "all" && lead.status !== status) return false;
       if (capture && lead.capture_id !== capture) return false;
@@ -164,15 +173,30 @@ export default function LeadsCRM() {
       if (activeSort.field === "name") result = compareText(leadName(a), leadName(b));
       if (activeSort.field === "activity") result = compareText(activityOf(a), activityOf(b));
       if (activeSort.field === "status") result = compareText(statusLabels[a.status], statusLabels[b.status]);
+      if (activeSort.field === "next") {
+        // Les leads sans relance restent en bas dans les deux sens.
+        if (!a.next_action_at || !b.next_action_at) return Number(!a.next_action_at) - Number(!b.next_action_at);
+        result = a.next_action_at.localeCompare(b.next_action_at);
+      }
       return activeSort.direction === "asc" ? result : -result;
     });
 
+  const companyCount = new Set(filtered.map(companyKey)).size;
+  const pendingCount = filtered.filter((lead) => lead.company_qualification_status === "pending").length;
+  const statusTabs = [
+    { value: "all", label: "Tous", count: leads.length },
+    ...(Object.keys(statusLabels) as LeadStatus[])
+      .map((value) => ({ value: value as string, label: statusLabels[value], count: leads.filter((lead) => lead.status === value).length }))
+      .filter((tab) => tab.count > 0 || tab.value === status),
+  ];
   const qualifiedLeads = filtered.filter((lead) => lead.company_qualification_score !== null);
   const avgScore = qualifiedLeads.length
     ? Math.round(qualifiedLeads.reduce((sum, lead) => sum + (lead.company_qualification_score ?? 0), 0) / qualifiedLeads.length * 100)
     : null;
   const selectedLeads = leads.filter((lead) => selectedIds.has(lead.id));
   const campaignReady = selectedLeads.filter(canLaunchCampaign);
+  const emailPlan = planEmailCheck(selectedLeads, leads);
+  const emailCheckCount = emailPlan.verify.length + emailPlan.search.length;
   const allFilteredSelected = filtered.length > 0 && filtered.every((lead) => selectedIds.has(lead.id));
 
   const toggleLead = (leadId: string) => {
@@ -190,33 +214,6 @@ export default function LeadsCRM() {
       filtered.forEach((lead) => allFilteredSelected ? next.delete(lead.id) : next.add(lead.id));
       return next;
     });
-  };
-
-  const updateStatus = async (lead: LeadWithCapture, nextStatus: LeadStatus) => {
-    try {
-      await leadActions.updateLead(lead.id, { status: nextStatus });
-      toast.success(`${leadName(lead)} passé en ${statusLabels[nextStatus]}`);
-      await reload();
-    } catch (error) {
-      toast.error("Statut non modifié", error instanceof Error ? error.message : String(error));
-    }
-  };
-
-  const launchCampaign = async (lead: LeadWithCapture) => {
-    setLaunching((current) => new Set(current).add(lead.id));
-    try {
-      await leadActions.launchCampaign(lead.id);
-      toast.success(`Campagne lancée pour ${lead.contact_first_name || leadName(lead)}`);
-    } catch (error) {
-      toast.error("Campagne non lancée", error instanceof Error ? error.message : String(error));
-    } finally {
-      setLaunching((current) => {
-        const next = new Set(current);
-        next.delete(lead.id);
-        return next;
-      });
-      await reload();
-    }
   };
 
   const launchSelectedCampaigns = async () => {
@@ -255,104 +252,112 @@ export default function LeadsCRM() {
     }
   };
 
+  const checkSelectedEmails = async () => {
+    if (!emailCheckCount || emailProgress) return;
+    setEmailProgress({ done: 0, total: emailCheckCount });
+    try {
+      const report = await leadActions.checkEmails(emailPlan, (done) => setEmailProgress({ done, total: emailCheckCount }));
+      if (report.failed < emailCheckCount) toast.success(`Emails : ${emailCheckSummary(report)}`);
+      if (report.failed) toast.error(`${report.failed} vérification(s) en échec`, "Relancez sur ces leads.");
+      setSelectedIds(new Set());
+      await reload();
+    } finally {
+      setEmailProgress(null);
+    }
+  };
+
   return (
     <div>
-      <header className="mb-6 flex flex-col gap-4 border-b border-border pb-6 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <div className="snap-label text-ember">CRM interne</div>
-          <h1 className="mt-2 text-xl md:text-[30px]">Leads</h1>
-          <p className="snap-copy mt-2 max-w-2xl text-sm md:text-base">Filtrez, sélectionnez, qualifiez puis activez vos campagnes.</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link to="/plan" className="snap-button-secondary"><Send size={16} />Plan d'appel</Link>
-          <Link to="/import" className="snap-button-secondary">Importer</Link>
-        </div>
+      <header className="mb-5">
+        <h1 className="text-xl md:text-[30px]">Leads</h1>
+        <p className="mt-1 text-sm text-muted">
+          {filtered.length} ligne{filtered.length > 1 ? "s" : ""} · {companyCount} entreprise{companyCount > 1 ? "s" : ""} · {pendingCount} non qualifiée{pendingCount > 1 ? "s" : ""} · score moyen {avgScore === null ? "N/A" : `${avgScore}/100`}
+        </p>
       </header>
 
-      <section className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <StatCard label="Lignes filtrées" value={filtered.length} icon={Users} />
-        <StatCard label="Entreprises" value={new Set(filtered.map(companyKey)).size} icon={Building2} />
-        <StatCard label="Non qualifiés" value={filtered.filter((lead) => lead.company_qualification_status === "pending").length} icon={Sparkles} />
-        <StatCard label="À appeler" value={filtered.filter((lead) => ["actionable", "enriched"].includes(lead.status)).length} icon={Phone} />
-        <StatCard label="Score moyen" value={avgScore === null ? "N/A" : `${avgScore}/100`} icon={Flame} />
-      </section>
-
-      <section className="-mx-4 mb-5 border-y border-border bg-background/95 px-4 py-3 backdrop-blur-xl sm:-mx-6 sm:px-6 md:sticky md:top-16 md:z-20 lg:-mx-8 lg:px-8">
+      <section aria-label="Filtres" className="mb-5">
         <div className="mb-3 flex gap-2 overflow-x-auto pb-1">
-          {[
-            ["all", "Tous", leads.length],
-            ["identified", "Nouveaux", leads.filter((lead) => lead.status === "identified").length],
-            ["actionable", "À contacter", leads.filter((lead) => lead.status === "actionable").length],
-            ["contacted", "Contactés", leads.filter((lead) => lead.status === "contacted").length],
-          ].map(([value, label, count]) => (
-            <button key={String(value)} onClick={() => updateParam("status", String(value))} className={`min-h-9 shrink-0 rounded-full border px-3 text-xs font-semibold ${status === value ? "border-ember/40 bg-ember/15 text-ember" : "border-border bg-card text-muted hover:text-foreground"}`}>
-              {label} <span className="ml-1 opacity-70">{count}</span>
+          {statusTabs.map(({ value, label, count }) => (
+            <button key={value} type="button" aria-pressed={status === value} onClick={() => updateParam("status", value)} className={`min-h-10 shrink-0 rounded-full border px-3 text-sm font-semibold md:min-h-9 ${status === value ? "border-ember/40 bg-ember/15 text-ember" : "border-border bg-card text-muted hover:text-foreground"}`}>
+              {label} <span className="mono ml-1 font-normal">{count}</span>
             </button>
           ))}
         </div>
-
-        <div className="grid gap-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          <label className="relative">
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-[1.6fr_1fr_1fr_1fr_auto]">
+          <label className="relative col-span-2 md:col-span-1">
             <span className="sr-only">Rechercher des leads</span>
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-            <input value={query} onChange={(event) => updateParam("q", event.target.value)} placeholder="Entreprise, contact, email…" className="snap-input py-2 pl-9 pr-3 text-sm" />
+            <input value={query} onChange={(event) => updateParam("q", event.target.value)} placeholder="Entreprise, contact, note…" className="snap-input py-2 pl-9 pr-3 text-sm" />
           </label>
-          <select aria-label="Activité" value={activity} onChange={(event) => updateParam("activity", event.target.value)} className="snap-input px-3 text-sm">
-            <option value="all">Toutes activités</option>
-            {activities.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
-          <select aria-label="Code NAF" value={naf} onChange={(event) => updateParam("naf", event.target.value)} className="snap-input px-3 text-sm">
-            <option value="all">Tous codes NAF</option>
-            {nafCodes.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
-          <select aria-label="Effectif" value={size} onChange={(event) => updateParam("size", event.target.value)} className="snap-input px-3 text-sm">
-            <option value="all">Tous effectifs</option>
-            {sizes.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
-          <select aria-label="Score" value={score} onChange={(event) => updateParam("score", event.target.value)} className="snap-input px-3 text-sm">
-            {scoreOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-          </select>
-          <select aria-label="Qualification" value={qualification} onChange={(event) => updateParam("qualification", event.target.value)} className="snap-input px-3 text-sm">
-            <option value="all">Toute qualification</option>
-            <option value="pending">Non qualifiés</option>
-            <option value="qualified">Qualifiés</option>
-            <option value="failed">En erreur</option>
-          </select>
-          <select aria-label="Source" value={source} onChange={(event) => updateParam("source", event.target.value)} className="snap-input px-3 text-sm">
-            <option value="all">Toutes sources</option>
-            <option value="photo">Photos</option>
-            <option value="import">Tous imports</option>
-            <option value="csv">Imports CSV</option>
-            <option value="directory">Annuaire des entreprises</option>
+          <select aria-label="Présence email" value={email} onChange={(event) => updateParam("email", event.target.value)} className="snap-input px-3 text-sm">
+            <option value="all">Avec ou sans email</option>
+            <option value="yes">Avec email</option>
+            <option value="no">Sans email</option>
+            <option value="unchecked">Email non vérifié</option>
+            <option value="valid">Email vérifié</option>
+            <option value="invalid">Email invalide</option>
+            <option value="phone_only">Téléphone seulement</option>
           </select>
           <select aria-label="Campagne" value={campaign} onChange={(event) => updateParam("campaign", event.target.value)} className="snap-input px-3 text-sm">
             <option value="all">Toutes campagnes</option>
+            <option value="not_started">Non lancée</option>
             <option value="ready">Prêts</option>
             <option value="queued">En file</option>
             <option value="sent">J0 envoyé</option>
             <option value="replied">Répondus</option>
             <option value="failed">En erreur</option>
           </select>
-          <select aria-label="Présence email" value={email} onChange={(event) => updateParam("email", event.target.value)} className="snap-input px-3 text-sm">
-            <option value="all">Avec ou sans email</option>
-            <option value="yes">Avec email</option>
-            <option value="no">Sans email</option>
-            <option value="phone_only">Téléphone seulement</option>
-          </select>
-          <label className="relative">
-            <span className="sr-only">Date de début</span>
-            <CalendarDays size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-            <input type="date" value={from} onChange={(event) => updateParam("from", event.target.value)} className="snap-input py-2 pl-9 pr-2 text-sm" />
-          </label>
-          <input aria-label="Date de fin" type="date" value={to} onChange={(event) => updateParam("to", event.target.value)} className="snap-input px-3 text-sm" />
           <select value={sort} onChange={(event) => updateParam("sort", event.target.value)} aria-label="Tri" className="snap-input px-3 text-sm">
             {sortOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
           </select>
+          <button type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)} className="snap-button-secondary">
+            <SlidersHorizontal size={16} />Filtres{extraFilters > 0 && ` (${extraFilters})`}
+          </button>
         </div>
+        {filtersOpen && (
+          <div className="mt-2 grid grid-cols-2 gap-2 lg:grid-cols-4">
+            <select aria-label="Activité" value={activity} onChange={(event) => updateParam("activity", event.target.value)} className="snap-input px-3 text-sm">
+              <option value="all">Toutes activités</option>
+              {activities.map((item) => <option key={item} value={item}>{item}</option>)}
+            </select>
+            <select aria-label="Code NAF" value={naf} onChange={(event) => updateParam("naf", event.target.value)} className="snap-input px-3 text-sm">
+              <option value="all">Tous codes NAF</option>
+              {nafCodes.map((item) => <option key={item} value={item}>{item}</option>)}
+            </select>
+            <select aria-label="Effectif" value={size} onChange={(event) => updateParam("size", event.target.value)} className="snap-input px-3 text-sm">
+              <option value="all">Tous effectifs</option>
+              {sizes.map((item) => <option key={item} value={item}>{item}</option>)}
+            </select>
+            <select aria-label="Score" value={score} onChange={(event) => updateParam("score", event.target.value)} className="snap-input px-3 text-sm">
+              {scoreOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+            </select>
+            <select aria-label="Qualification" value={qualification} onChange={(event) => updateParam("qualification", event.target.value)} className="snap-input px-3 text-sm">
+              <option value="all">Toute qualification</option>
+              <option value="pending">Non qualifiés</option>
+              <option value="qualified">Qualifiés</option>
+              <option value="failed">En erreur</option>
+            </select>
+            <select aria-label="Source" value={source} onChange={(event) => updateParam("source", event.target.value)} className="snap-input px-3 text-sm">
+              <option value="all">Toutes sources</option>
+              <option value="photo">Photos</option>
+              <option value="import">Tous imports</option>
+              <option value="csv">Imports CSV</option>
+              <option value="manual">Saisie manuelle</option>
+              <option value="directory">Annuaire des entreprises</option>
+            </select>
+            <label className="relative">
+              <span className="sr-only">Date de début</span>
+              <CalendarDays size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+              <input type="date" value={from} onChange={(event) => updateParam("from", event.target.value)} className="snap-input py-2 pl-9 pr-2 text-sm" />
+            </label>
+            <input aria-label="Date de fin" type="date" value={to} onChange={(event) => updateParam("to", event.target.value)} className="snap-input px-3 text-sm" />
+          </div>
+        )}
+        {hasFilters && <button type="button" onClick={() => setParams({}, { replace: true })} className="mt-2 min-h-9 text-sm font-semibold text-ember hover:underline">Effacer les filtres</button>}
       </section>
 
       {selectedIds.size > 0 && (
-        <section className="sticky top-[8.5rem] z-20 mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-ember/30 bg-popover p-3 shadow-[var(--shadow-elegant)] md:top-[9.5rem]">
+        <section className="sticky top-16 z-20 mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-ember/30 bg-popover p-3 shadow-[var(--shadow-elegant)] md:top-[4.5rem]">
           <span className="mr-2 text-sm font-semibold">{selectedIds.size} sélectionné(s)</span>
           <div className="relative">
             <button disabled={qualifying} onClick={() => setQualificationMenuOpen((open) => !open)} className="snap-button disabled:opacity-50">
@@ -366,6 +371,9 @@ export default function LeadsCRM() {
               </div>
             )}
           </div>
+          <button disabled={Boolean(emailProgress) || !emailCheckCount} onClick={checkSelectedEmails} title={`${emailPlan.verify.length} à vérifier, ${emailPlan.search.length} à chercher sur le site`} className="snap-button-secondary disabled:opacity-50">
+            <MailCheck size={16} />{emailProgress ? `Emails ${emailProgress.done}/${emailProgress.total}` : `Vérifier emails (${emailCheckCount})`}
+          </button>
           <button disabled={launchingBatch || !campaignReady.length} onClick={launchSelectedCampaigns} className="snap-button-secondary disabled:opacity-50">
             <Rocket size={16} />{launchingBatch ? "Lancement…" : `Lancer campagne (${campaignReady.length})`}
           </button>
@@ -396,63 +404,62 @@ export default function LeadsCRM() {
                 lead={lead}
                 selected={selectedIds.has(lead.id)}
                 onToggle={() => toggleLead(lead.id)}
-                onLaunch={() => launchCampaign(lead)}
-                launching={launching.has(lead.id)}
+                onLog={() => setLogging(lead)}
               />
             ))}
           </div>
 
           <section className="snap-panel hidden overflow-x-auto lg:block">
-            <div className="grid h-11 min-w-[1220px] grid-cols-[32px_1.2fr_0.9fr_1fr_0.8fr_0.65fr_0.8fr_0.85fr_1.15fr] items-center gap-3 border-b border-border bg-muted-surface/60 px-4 text-[11px] font-semibold uppercase tracking-wider text-muted">
+            <div className="grid h-11 min-w-[1020px] grid-cols-[20px_minmax(0,1.4fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_4.5rem_6.75rem_minmax(0,1.1fr)_minmax(0,0.9fr)_10.25rem] items-center gap-3 border-b border-border bg-muted-surface/60 px-4 text-xs font-semibold text-muted">
               <input type="checkbox" checked={allFilteredSelected} onChange={toggleAllFiltered} className="h-4 w-4 accent-[oklch(var(--ember))]" aria-label="Sélectionner les résultats filtrés" />
               <SortHeader field="name">Entreprise</SortHeader>
               <div>Contact</div>
               <SortHeader field="activity">Activité / NAF</SortHeader>
               <SortHeader field="score">Score</SortHeader>
               <SortHeader field="status">Statut</SortHeader>
+              <SortHeader field="next">Prochaine action</SortHeader>
               <div>Campagne</div>
-              <div>Dernier événement</div>
-              <div>Actions</div>
+              <div className="text-right">Actions</div>
             </div>
             <div className="divide-y divide-border">
               {filtered.map((lead) => (
-                <article key={lead.id} className={`grid min-h-[58px] min-w-[1220px] grid-cols-[32px_1.2fr_0.9fr_1fr_0.8fr_0.65fr_0.8fr_0.85fr_1.15fr] items-center gap-3 px-4 py-2 text-sm hover:bg-muted-surface/30 ${selectedIds.has(lead.id) ? "bg-ember/5" : ""}`}>
+                <article key={lead.id} className={`grid min-h-[58px] min-w-[1020px] grid-cols-[20px_minmax(0,1.4fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_4.5rem_6.75rem_minmax(0,1.1fr)_minmax(0,0.9fr)_10.25rem] items-center gap-3 px-4 py-2 text-sm hover:bg-muted-surface/30 ${selectedIds.has(lead.id) ? "bg-ember/5" : ""}`}>
                   <input type="checkbox" checked={selectedIds.has(lead.id)} onChange={() => toggleLead(lead.id)} className="h-4 w-4 accent-[oklch(var(--ember))]" aria-label={`Sélectionner ${leadName(lead)}`} />
                   <div className="min-w-0">
                     <Link to={`/leads/${lead.id}`} className="block truncate font-semibold hover:text-ember">{leadName(lead)}</Link>
                     <div className="mt-0.5 truncate text-xs text-muted">{lead.ville || lead.departement || "Zone inconnue"}</div>
                   </div>
                   <div className="min-w-0">
-                    <div className="truncate font-medium">{[lead.contact_first_name, lead.contact_last_name].filter(Boolean).join(" ") || lead.dirigeant || "Contact inconnu"}</div>
-                    <div className="mt-0.5 truncate text-xs text-muted">{lead.contact_job_title || lead.email || "Aucune fonction"}</div>
+                    <div className="truncate font-medium">{[lead.contact_first_name, lead.contact_last_name].filter(Boolean).join(" ") || lead.dirigeant || <span className="font-normal text-muted">Inconnu</span>}</div>
+                    <div className="mt-0.5 truncate text-xs text-muted">{lead.contact_job_title || lead.email}</div>
                   </div>
                   <div className="min-w-0">
                     <div className="truncate text-muted">{activityOf(lead)}</div>
-                    <div className="mt-0.5 text-xs text-muted">{lead.code_naf || "NAF inconnu"} · {lead.effectif || "effectif inconnu"}</div>
+                    <div className="mt-0.5 truncate text-xs text-muted">{lead.code_naf || "NAF inconnu"} · {lead.effectif || "effectif inconnu"}</div>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <QualificationBadge status={lead.company_qualification_status} score={lead.company_qualification_score} />
-                    <ConfidenceBadge score={lead.confidence_score} />
                   </div>
-                  <StatusBadge status={lead.status} />
+                  <div><StatusBadge status={lead.status} /></div>
+                  <div className="min-w-0">
+                    {lead.next_action_at ? (
+                      <>
+                        <div className="truncate">{lead.next_action || "Relancer"}</div>
+                        <div className={`mt-0.5 text-xs ${lead.next_action_at < today ? "text-destructive" : "text-muted"}`}>{formatDueDay(lead.next_action_at, today)}</div>
+                      </>
+                    ) : <span className="text-muted">Aucune</span>}
+                  </div>
                   <div className="flex flex-col items-start gap-1">
                     <CampaignBadge status={lead.campaign_status ?? "not_started"} />
                     {isPhoneOnly(lead) && <PhoneOnlyBadge />}
+                    {lead.email && ["invalid_syntax", "no_mx", "bounced"].includes(lead.email_status) && <span className="text-[11px] font-semibold text-destructive">{emailStatusLabels[lead.email_status]}</span>}
+                    {lead.campaign_last_event_at && <span className="mono text-xs text-muted">{formatLeadDate(lead.campaign_last_event_at)}</span>}
+                    {lead.campaign_error && <span className="max-w-full truncate text-xs text-destructive" title={lead.campaign_error}>{lead.campaign_error}</span>}
                   </div>
-                  <div className="mono text-xs text-muted">
-                    {lead.campaign_last_event_at ? formatLeadDate(lead.campaign_last_event_at) : "Jamais"}
-                    {lead.campaign_error && <div className="mt-0.5 max-w-36 truncate text-destructive" title={lead.campaign_error}>{lead.campaign_error}</div>}
-                  </div>
-                  <div className="flex gap-1">
+                  <div className="flex justify-end gap-1">
                     {lead.email && <a href={`mailto:${lead.email}`} className="grid h-9 w-9 place-items-center rounded-md text-muted hover:bg-accent hover:text-ember" aria-label={`Écrire à ${lead.email}`}><Mail size={15} /></a>}
                     {lead.telephone && <a href={phoneHref(lead.telephone)} className="grid h-9 w-9 place-items-center rounded-md text-muted hover:bg-accent hover:text-ember" aria-label={`Appeler ${leadName(lead)}`}><Phone size={15} /></a>}
-                    {lead.site_web && <a href={websiteHref(lead.site_web)} target="_blank" rel="noreferrer" className="grid h-9 w-9 place-items-center rounded-md text-muted hover:bg-accent hover:text-ember" aria-label={`Ouvrir le site de ${leadName(lead)}`}><ExternalLink size={15} /></a>}
-                    {canLaunchCampaign(lead) && (
-                      <button disabled={launching.has(lead.id)} onClick={() => launchCampaign(lead)} className="inline-flex h-9 items-center gap-1 rounded-md bg-ember px-2 text-xs font-semibold text-[oklch(var(--ember-foreground))] disabled:opacity-50">
-                        <Rocket size={14} />{launching.has(lead.id) ? "…" : "Lancer"}
-                      </button>
-                    )}
-                    {lead.status !== "contacted" && <button onClick={() => updateStatus(lead, "contacted")} className="inline-flex h-9 items-center gap-1 rounded-md bg-secondary px-2 text-xs font-semibold hover:bg-accent"><Check size={14} />Contacté</button>}
+                    <button type="button" onClick={() => setLogging(lead)} className="inline-flex h-9 items-center gap-1 rounded-md bg-secondary px-2.5 text-xs font-semibold hover:bg-accent" aria-label={`Noter un échange avec ${leadName(lead)}`}><PencilLine size={14} />Noter</button>
                   </div>
                 </article>
               ))}
@@ -460,6 +467,7 @@ export default function LeadsCRM() {
           </section>
         </>
       )}
+      {logging && <LogActivityDialog lead={logging} onClose={() => setLogging(null)} onSaved={reload} />}
     </div>
   );
 }

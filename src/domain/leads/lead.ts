@@ -1,11 +1,14 @@
 import type { LeadStatus, LeadWithCapture } from "../shared/types";
 
 export const statusLabels: Record<LeadStatus, string> = {
-  identified: "Identifié",
+  identified: "Nouveau",
   enriched: "Enrichi",
   actionable: "À contacter",
   contacted: "Contacté",
-  archived: "Archivé",
+  interested: "Intéressé",
+  won: "Client",
+  lost: "Perdu",
+  archived: "Écarté",
 };
 
 export const leadName = (lead: { nom_commercial?: string | null; raison_sociale?: string | null }) =>

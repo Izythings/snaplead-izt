@@ -2,7 +2,9 @@
 
 ## Product
 
-Scovi is a single-user B2B prospecting CRM.
+Scovi is a single-user B2B prospecting CRM. Pablo uses it as his personal CRM for KarayCRM prospects, on desktop and phone.
+
+Terrain photos are hidden from the UI since 27/12/2026 (`PHOTO_CAPTURE_ENABLED = false` in `src/domain/shared/constants.ts`). Code, tables and Edge Functions stay in place.
 
 It ingests:
 
@@ -72,17 +74,26 @@ Contact qualification uses:
 - Never send `SUPABASE_SERVICE_ROLE_KEY` to n8n.
 - Do not deploy `campaign-status` with `--no-verify-jwt`.
 
+### Autopilot
+
+Pablo does not have time to prospect: this is the main path, everything else is manual backup.
+
+- Edge Function `autopilot` decides everything; pure rules live in `supabase/functions/_shared/outreach.ts` (unit-tested). n8n (`Documents/scovi_autopilot.json`) only sends through Gmail, collects replies and writes to Telegram.
+- `tick` (every 15 min) returns at most one email: a due follow-up first, else a new prospect found through directory -> Google Places -> website -> `find-email` -> Claude. One contact per company, three messages (day 0, +4 and +6 working days).
+- Off by default (`autopilot_settings.enabled`). Only Pablo switches it on.
+- Safety rules, do not weaken: `UNIQUE (lead_id, step)` and claim before sending, so a message never leaves twice; no sending if replies have not been collected for 45 min; any reply freezes the sequence before it is read; `outreach_suppressions` is permanent; a Gmail refusal pauses everything and notifies.
+- Prospect replies are never answered automatically. Pablo gets a suggested answer.
+- No open tracking and no tracked links: the CNIL requires the recipient's consent. Do not add a pixel.
+- Google Places is capped at 900 lookups a month, under the 1,000 free ones.
+- `autopilot` is deployed with `--no-verify-jwt`: n8n authenticates with `AUTOPILOT_SECRET` (20 characters minimum, refused when missing), `preview` checks the user session itself.
+
 ### Cold Email
 
-The first email is direct and founder-led:
-
-- acknowledge that the recipient receives many emails;
-- introduce KarayCRM as an all-in-one tool for interventions, quotes, invoices and contracts;
-- propose a low-commitment 15-minute video call;
-- include `https://calendly.com/pablo-karaycrm/30min`;
-- sign with Pablo's email, website and phone number.
-
-Use `Bonjour M. [Nom],` only with a reliable last name. Otherwise use `Bonjour,`. Do not invent names. Do not mention pricing or the beta offer in the first email unless explicitly requested.
+- First sentence: one concrete detail taken from the prospect's own site. `draftProblem` checks that the quoted evidence really is on the site; otherwise a sober trade-specific fallback is sent, never an invented detail.
+- One situation of their trade, one KarayCRM feature, one short question about how they work. 45 to 95 words, no price, no offer, no link. The Calendly link only appears in the first follow-up.
+- Banned wording lives in `BANNED` (`outreach.ts`). The old "je sais que vous recevez beaucoup de mails" opening is retired.
+- Signature, origin of the address and opt-out are added by code, never by the model. They are legally required for B2B prospecting.
+- `Bonjour,` without a name: the gender and the actual reader are unknown.
 
 ## Current User Flow
 
@@ -166,6 +177,8 @@ The migrations are the source of truth:
 008_legacy_capture_storage_paths.sql
 009_directory_import.sql
 010_email_discovery.sql
+011_follow_ups.sql
+012_autopilot.sql
 ```
 
 Important `leads` field groups:
@@ -178,7 +191,12 @@ Important `leads` field groups:
 - company qualification: status, score, reason and timestamp;
 - contact qualification: status, score, role, reason and timestamp;
 - campaign: status, timestamps, error and n8n execution ID;
+- follow-up: `next_action_at` (calendar day), `next_action`;
 - sales content: summary, angle, call script and cold email.
+
+Lead `status`: `identified | enriched | actionable | contacted | interested | won | lost | archived`. The last three are closed: never in the agenda, never campaign-ready.
+
+`lead_activities` is the exchange history (`call|email|meeting|note`, outcome, body). Always write through the `log_lead_activity` RPC: it saves the exchange, status and next action in one transaction.
 
 Qualification status values:
 
@@ -239,6 +257,12 @@ Accepts `{ "lead_id": "uuid" }` (service role or authenticated account, like `en
 - `enrich-digital` calls it at the end inside a try/catch: a network error never fails `process-capture`.
 - Campaign eligibility: only `email_status` `valid` or `unchecked` (existing leads not yet checked stay eligible). `invalid_syntax`, `no_mx` and `not_found` are excluded in the UI (`canLaunchCampaign`) and server-side in `webhook-push` (422).
 
+- CRM bulk action "Vérifier emails" (`src/domain/leads/emailCheck.ts`): verifies existing emails, and searches the site for selected leads without one. One search per company, so the same `contact@` is not copied onto every contact. Leads with neither email nor site are skipped, never marked `not_found`.
+
+### `autopilot`
+
+Actions `tick`, `sent`, `failed`, `match`, `inbound`, `digest` for n8n; `preview` for the settings page. See "Autopilot".
+
 ### `search-confreres`
 
 Uses Pappers to find active companies with the same NAF and department.
@@ -248,6 +272,12 @@ Uses Pappers to find active companies with the same NAF and department.
 Builds a call plan from current leads and generated sales content.
 
 ## UI Expectations
+
+### Aujourd'hui (home)
+
+Rules live in `src/domain/leads/followUp.ts`. Each open lead appears in one group at most: replied, overdue, today, no next action, next 7 days, to start (5 max, one per company). Outcomes propose a status and a next action; weekend dates move to Monday.
+
+The old manual n8n sequence does not read the lead status: closing a lead mid-sequence does not stop its follow-ups, and the UI warns about it. The autopilot does read it.
 
 ### Leads CRM
 
@@ -260,7 +290,7 @@ Must support:
 - separate line and unique-company counts;
 - responsive desktop and mobile behavior.
 
-The large filter panel is sticky only from the `md` breakpoint. Making it sticky on mobile can cover row controls.
+Search, status, email, campaign and sort stay visible; other filters are behind "Filtres". Campaigns launch from the selection bar only. The filter panel is not sticky.
 
 ### Lead Detail
 
@@ -287,6 +317,7 @@ npm run test:e2e
 
 supabase db push
 supabase functions deploy process-capture enrich-digital find-email search-confreres generate-plan webhook-push campaign-status qualify-leads import-directory
+supabase functions deploy autopilot --no-verify-jwt
 ```
 
 Required Supabase secrets:
@@ -296,6 +327,7 @@ ANTHROPIC_API_KEY
 PAPPERS_API_KEY
 INSEE_API_KEY
 CAMPAIGN_CALLBACK_SECRET
+AUTOPILOT_SECRET
 GOOGLE_PLACES_API_KEY
 ```
 

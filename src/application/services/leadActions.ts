@@ -1,7 +1,8 @@
+import { countEmailCheck, emptyEmailCheckReport, planEmailCheck } from "../../domain/leads/emailCheck";
 import type { Lead, LeadWithCapture } from "../../domain/shared/types";
 import type { DataGateway } from "../ports/dataGateway";
 
-export const createLeadActions = (gateway: Pick<DataGateway, "updateLead" | "markLeadPushed" | "invokeWebhookPush" | "invokeSearchConfreres" | "invokeQualifyLeads">) => ({
+export const createLeadActions = (gateway: Pick<DataGateway, "updateLead" | "markLeadPushed" | "invokeWebhookPush" | "invokeSearchConfreres" | "invokeQualifyLeads" | "invokeFindEmail">) => ({
   updateLead: (leadId: string, payload: Partial<Lead>) => gateway.updateLead(leadId, payload),
 
   pushLead: async (leadId: string) => {
@@ -11,6 +12,30 @@ export const createLeadActions = (gateway: Pick<DataGateway, "updateLead" | "mar
 
   searchConfreres: (leadId: string) => gateway.invokeSearchConfreres(leadId),
   qualifyLeads: (leadIds: string[], scope: "lead" | "contacts" | "both") => gateway.invokeQualifyLeads(leadIds, scope),
+
+  /** Vérifie les emails présents et cherche les manquants sur le site. 4 appels à la fois au plus. */
+  checkEmails: async ({ verify, search }: Pick<ReturnType<typeof planEmailCheck<LeadWithCapture>>, "verify" | "search">, onProgress?: (done: number) => void) => {
+    const queue = [
+      ...verify.map((lead) => ({ id: lead.id, searched: false })),
+      ...search.map((lead) => ({ id: lead.id, searched: true })),
+    ];
+    let report = emptyEmailCheckReport();
+    let done = 0;
+    const worker = async () => {
+      for (let task = queue.shift(); task; task = queue.shift()) {
+        try {
+          const lead = await gateway.invokeFindEmail(task.id);
+          report = countEmailCheck(report, lead.email_status, task.searched);
+        } catch {
+          report = { ...report, failed: report.failed + 1 };
+        }
+        done += 1;
+        onProgress?.(done);
+      }
+    };
+    await Promise.all(Array.from({ length: 4 }, worker));
+    return report;
+  },
 
   launchCampaign: async (leadId: string) => {
     const data = await gateway.invokeWebhookPush({ lead_id: leadId, trigger: "manual", campaign: true }) as {

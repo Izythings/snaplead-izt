@@ -1,29 +1,26 @@
 import { expect, test } from "@playwright/test";
 
-test("dashboard authenticated shell renders core navigation", async ({ page }) => {
+test("home shows the agenda shell and no photo entry point", async ({ page }) => {
   await page.goto("/");
 
-  await expect(page.getByRole("heading", { name: "Tableau de bord" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Nouvelle capture" }).first()).toBeVisible();
-  await expect(page.getByRole("link", { name: "Ouvrir le CRM" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Plan d'appel" }).first()).toBeVisible();
-  await expect(page.getByRole("main").getByText("Captures", { exact: true })).toBeVisible();
-  await expect(page.getByRole("main").getByText("Leads terrain", { exact: true })).toBeVisible();
-  await expect(page.getByRole("main").getByText("Leads chauds", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Aujourd'hui", level: 1 })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Nouveau lead" }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Captures" })).toHaveCount(0);
+  await page.goto("/captures");
+  await expect(page.getByRole("heading", { name: "Aujourd'hui", level: 1 })).toBeVisible();
 });
 
 test("crm page exposes lead filters and internal actions", async ({ page }) => {
   await page.goto("/leads");
 
-  await expect(page.getByRole("heading", { name: "Leads" })).toBeVisible();
-  await expect(page.getByPlaceholder("Entreprise, contact, email…")).toBeVisible();
-  await expect(page.locator("select").first()).toBeVisible();
-  await expect(page.getByText("Lignes filtrées")).toBeVisible();
-  await expect(page.getByText("Entreprises", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Leads", level: 1 })).toBeVisible();
+  await expect(page.getByPlaceholder("Entreprise, contact, note…")).toBeVisible();
+  await expect(page.getByText(/0 ligne · 0 entreprise/)).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Campagne" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Code NAF" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Filtres" }).click();
   await expect(page.getByRole("combobox", { name: "Code NAF" })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Qualification" })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "Campagne" })).toBeVisible();
-  await expect(page.locator(".snap-panel").filter({ hasText: "Score moyen" }).first()).toBeVisible();
   const scoreHeader = page.getByRole("button", { name: /Trier par Score/ });
   if (await scoreHeader.isVisible()) {
     await scoreHeader.click();
@@ -43,25 +40,13 @@ test("crm page exposes lead filters and internal actions", async ({ page }) => {
   }
 });
 
-test("import page exposes batch photo workflow", async ({ page }) => {
+test("import page offers CSV and directory, not photos", async ({ page }) => {
   await page.goto("/import");
 
-  await expect(page.getByRole("heading", { name: "Captures et fichiers de leads" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Importer des leads", level: 1 })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Importer des leads CSV" })).toBeVisible();
-  await expect(page.getByText("Prendre ou déposer des photos")).toBeVisible();
-  await expect(page.getByText("Multi-photo, EXIF GPS et date extraits avant compression et upload.")).toBeVisible();
-  await expect(page.getByText("Prendre une photo", { exact: true })).toBeVisible();
-  await expect(page.getByText("Parcourir les photos", { exact: true })).toBeVisible();
-
-  const galleryInput = page.getByLabel("Parcourir les photos terrain");
-  await expect(galleryInput).toHaveAttribute("multiple", "");
-  await expect(galleryInput).not.toHaveAttribute("capture");
-  await expect(page.getByLabel("Prendre une photo terrain")).toHaveAttribute("capture", "environment");
-
-  const chooserPromise = page.waitForEvent("filechooser");
-  await page.getByText("Parcourir les photos", { exact: true }).click();
-  const chooser = await chooserPromise;
-  expect(chooser.isMultiple()).toBe(true);
+  await expect(page.getByRole("button", { name: "Importer depuis l'annuaire" })).toBeVisible();
+  await expect(page.getByText("Prendre ou déposer des photos")).toHaveCount(0);
 });
 
 test("mobile navigation stays visible without scrolling", async ({ page }, testInfo) => {
@@ -92,6 +77,7 @@ test("lead CSV pair is merged and deduplicated before import", async ({ page }) 
 });
 
 test("import page accepts JPEG and HEIC captures", async ({ page }) => {
+  test.skip(true, "Photos masquées : PHOTO_CAPTURE_ENABLED = false");
   await page.route("https://api-adresse.data.gouv.fr/**", async (route) => {
     await route.fulfill({
       contentType: "application/json",
@@ -135,7 +121,7 @@ test("plan page exposes generation and csv actions", async ({ page }) => {
 test("settings page can prefill webhook presets", async ({ page }) => {
   await page.goto("/settings");
 
-  await expect(page.getByRole("heading", { name: "Compte partagé et intégrations" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Pilote, accès et intégrations" })).toBeVisible();
   await page.getByRole("button", { name: "Make" }).click();
   await expect(page.getByPlaceholder("URL webhook")).toHaveValue("https://hook.eu1.make.com/...");
   await page.getByRole("button", { name: "Zapier" }).click();
@@ -143,7 +129,7 @@ test("settings page can prefill webhook presets", async ({ page }) => {
 });
 
 test("core routes do not overflow the viewport horizontally", async ({ page }) => {
-  for (const route of ["/", "/import", "/captures", "/leads", "/plan"]) {
+  for (const route of ["/", "/import", "/leads", "/plan"]) {
     await page.goto(route);
     const dimensions = await page.evaluate(() => ({
       viewport: document.documentElement.clientWidth,
@@ -151,4 +137,112 @@ test("core routes do not overflow the viewport horizontally", async ({ page }) =
     }));
     expect(dimensions.content, `${route} should fit the viewport`).toBeLessThanOrEqual(dimensions.viewport);
   }
+});
+
+test("bulk email check verifies emails and searches each company site once", async ({ page }) => {
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+  const base = { created_at: "2026-12-01T10:00:00Z", status: "identified", campaign_status: "not_started", company_qualification_status: "pending", company_qualification_score: null, email_status: "unchecked", email: null, site_web: null };
+  const leads = [
+    { ...base, id: "a", nom_commercial: "Alpha Froid", email: "contact@alpha.test" },
+    { ...base, id: "b", nom_commercial: "Beta Elec", contact_first_name: "Un", site_web: "beta.test", source_external_id: "beta" },
+    { ...base, id: "c", nom_commercial: "Beta Elec", contact_first_name: "Deux", site_web: "beta.test", source_external_id: "beta" },
+    { ...base, id: "d", nom_commercial: "Delta Plomberie" },
+  ];
+  const checked: string[] = [];
+  await page.route("**/rest/v1/leads*", (route) => route.fulfill({ headers: cors, json: leads }));
+  await page.route("**/functions/v1/find-email", async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ headers: cors });
+    const { lead_id } = route.request().postDataJSON();
+    checked.push(lead_id);
+    return route.fulfill({ headers: cors, json: { lead: { id: lead_id, email_status: lead_id === "a" ? "no_mx" : "valid" } } });
+  });
+
+  await page.goto("/leads");
+  await page.getByRole("checkbox", { name: "Sélectionner les résultats filtrés" }).filter({ visible: true }).check();
+  await page.getByRole("button", { name: "Vérifier emails (2)" }).click();
+  await expect(page.getByText("Emails : 1 trouvé(s) · 1 valide(s) · 1 invalide(s)", { exact: true })).toBeVisible();
+  expect(checked.sort()).toEqual(["a", "b"]);
+});
+
+const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+const day = (offset: number) => {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+};
+const agendaLead = (id: string, overrides: Record<string, unknown>) => ({
+  id, created_at: "2026-12-01T10:00:00Z", status: "contacted", campaign_status: "not_started", company_qualification_status: "pending", company_qualification_score: null,
+  contact_qualification_status: "pending", contact_qualification_score: null, confidence_score: null, email_status: "unchecked", email: null, telephone: "0590000000", next_action_at: null, next_action: null, notes: null, ...overrides,
+});
+
+test("logging a call from the agenda sets outcome and next action", async ({ page }) => {
+  const leads = [
+    agendaLead("late", { nom_commercial: "Froid Retard", next_action_at: day(-2), next_action: "Rappeler" }),
+    agendaLead("new", { nom_commercial: "Elec Neuf", status: "actionable" }),
+  ];
+  let logged: Record<string, unknown> | null = null;
+  await page.route("**/rest/v1/leads*", (route) => route.fulfill({ headers: cors, json: leads }));
+  await page.route("**/rest/v1/rpc/log_lead_activity", (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ headers: cors });
+    logged = route.request().postDataJSON();
+    return route.fulfill({ status: 204, headers: cors });
+  });
+
+  await page.goto("/");
+  await expect(page.getByRole("region", { name: "En retard" })).toContainText("Froid Retard");
+  await expect(page.getByRole("region", { name: "À démarrer" })).toContainText("Elec Neuf");
+  await page.getByRole("button", { name: "Noter un échange avec Froid Retard" }).click();
+  await page.getByRole("button", { name: "Intéressé", exact: true }).click();
+  await expect(page.getByLabel("Action à faire")).toHaveValue("Relancer");
+  await page.getByRole("textbox", { name: "Note", exact: true }).fill("Utilise Excel");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(logged).toMatchObject({ p_lead_id: "late", p_kind: "call", p_outcome: "interested", p_status: "interested", p_body: "Utilise Excel", p_next_action: "Relancer" });
+  expect(logged!.p_next_action_at).not.toBeNull();
+});
+
+test("a failed save keeps the dialog open with the reason", async ({ page }) => {
+  await page.route("**/rest/v1/leads*", (route) => route.fulfill({ headers: cors, json: [agendaLead("a", { nom_commercial: "Alpha", next_action_at: day(0) })] }));
+  await page.route("**/rest/v1/rpc/log_lead_activity", (route) =>
+    route.request().method() === "OPTIONS" ? route.fulfill({ headers: cors }) : route.fulfill({ status: 400, headers: cors, json: { message: "Lead introuvable" } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Noter un échange avec Alpha" }).click();
+  await page.getByRole("textbox", { name: "Note", exact: true }).fill("Texte à garder");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.getByRole("alert")).toContainText("Lead introuvable");
+  await expect(page.getByRole("textbox", { name: "Note", exact: true })).toHaveValue("Texte à garder");
+});
+
+test("autopilot can be tuned, previewed and switched on", async ({ page }) => {
+  let settings = { user_id: "u", enabled: false, naf: ["43.22B"], departements: ["75"], daily_new: 10, paused_reason: null, last_inbound_check_at: new Date().toISOString(), last_tick_at: null, last_error: null };
+  const updates: Array<Record<string, unknown>> = [];
+  const headers = { ...cors, "access-control-expose-headers": "*" };
+  await page.route("**/rest/v1/outreach_*", (route) => route.fulfill({ headers: { ...headers, "content-range": "0-0/3" }, json: [] }));
+  await page.route("**/rest/v1/autopilot_settings*", (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ headers });
+    if (route.request().method() === "PATCH") {
+      updates.push(route.request().postDataJSON());
+      settings = { ...settings, ...route.request().postDataJSON() };
+      return route.fulfill({ status: 204, headers });
+    }
+    return route.fulfill({ headers, json: settings });
+  });
+  await page.route("**/functions/v1/autopilot", (route) => route.request().method() === "OPTIONS" ? route.fulfill({ headers }) : route.fulfill({ headers, json: { company: "Froid Test", subject: "vos chambres froides", personalized: true, messages: ["Un", "Deux", "Trois"], call: "Ouverture" } }));
+
+  await page.goto("/settings");
+  const panel = page.getByRole("region", { name: "Pilote automatique" });
+  await expect(panel).toContainText("À l'arrêt");
+  await panel.getByLabel("Départements").fill("75, Paris");
+  await expect(panel.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
+  await panel.getByLabel("Départements").fill("75, 971");
+  await panel.getByRole("button", { name: "Enregistrer" }).click();
+  await expect.poll(() => updates.length).toBe(1);
+  expect(updates[0]).toEqual({ naf: ["43.22B"], departements: ["75", "971"], daily_new: 10 });
+  await panel.getByRole("button", { name: "Voir un exemple" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Froid Test");
+  await page.getByRole("dialog").getByRole("button", { name: "Fermer" }).click();
+  await panel.getByRole("button", { name: "Mettre en marche" }).click();
+  await expect(panel).toContainText("En marche");
+  await page.goto("/");
+  await expect(page.getByRole("region", { name: "Pilote automatique" })).toContainText("3 premiers mails, 3 relances, 3 réponses");
 });

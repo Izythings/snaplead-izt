@@ -1,8 +1,9 @@
-import type { DataGateway, LeadDetailData, WebhookConfigInput, WebhookSettingsData } from "../../application/ports/dataGateway";
+import type { DataGateway, LeadDetailData, LogActivityInput, WebhookConfigInput, WebhookSettingsData } from "../../application/ports/dataGateway";
 import { CaptureUploadError } from "../../application/services/importCapture";
+import type { AutopilotChanges, AutopilotPreview, AutopilotSettings, AutopilotState } from "../../domain/leads/autopilot";
 import type { DirectoryImportReport, DirectoryImportRequest } from "../../domain/leads/directoryImport";
 import { mergeReimportedLead } from "../../domain/leads/reimport";
-import type { AccountAccess, Capture, Lead, LeadWithCapture, Plan, WebhookConfig, WebhookLog } from "../../domain/shared/types";
+import type { AccountAccess, Capture, Lead, LeadActivity, LeadWithCapture, Plan, WebhookConfig, WebhookLog } from "../../domain/shared/types";
 import { supabase } from "./client";
 
 const LEAD_WITH_CAPTURE_SELECT = "*, captures(*)";
@@ -69,6 +70,32 @@ export const fetchLeadDetail = async (leadId: string): Promise<LeadDetailData> =
 
 export const updateLead = async (leadId: string, payload: Partial<Lead>) => {
   const { error } = await supabase.from("leads").update(payload).eq("id", leadId);
+  if (error) throw error;
+};
+
+export const createLead = async (payload: Partial<Lead>) => {
+  const user_id = await getCurrentAccountOwnerId();
+  const { data, error } = await supabase.from("leads").insert({ ...payload, user_id }).select("id").single();
+  if (error) throw error;
+  return data as { id: string };
+};
+
+export const fetchActivities = async (leadId: string) => {
+  const { data, error } = await supabase.from("lead_activities").select("*").eq("lead_id", leadId).order("created_at", { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as LeadActivity[];
+};
+
+export const logActivity = async (input: LogActivityInput) => {
+  const { error } = await supabase.rpc("log_lead_activity", {
+    p_lead_id: input.leadId,
+    p_kind: input.kind,
+    p_outcome: input.outcome,
+    p_body: input.body,
+    p_status: input.status,
+    p_next_action_at: input.nextActionAt,
+    p_next_action: input.nextAction,
+  });
   if (error) throw error;
 };
 
@@ -170,6 +197,12 @@ export const invokeQualifyLeads = async (leadIds: string[], scope: "lead" | "con
   return data as { qualified?: number };
 };
 
+export const invokeFindEmail = async (leadId: string) => {
+  const { data, error } = await supabase.functions.invoke("find-email", { body: { lead_id: leadId } });
+  if (error) throw error;
+  return (data as { lead: Lead }).lead;
+};
+
 export const invokeImportDirectory = async (request: DirectoryImportRequest) => {
   const { data, error } = await supabase.functions.invoke("import-directory", {
     body: {
@@ -186,6 +219,36 @@ export const invokeImportDirectory = async (request: DirectoryImportRequest) => 
     throw new Error(body?.error ?? error.message);
   }
   return data as DirectoryImportReport;
+};
+
+export const fetchAutopilot = async (): Promise<AutopilotState> => {
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const count = async (table: string, column: string, steps?: number[]) => {
+    let query = supabase.from(table).select("*", { count: "exact", head: true }).gte(column, since);
+    if (steps) query = query.in("step", steps);
+    const { count: total, error } = await query;
+    if (error) throw error;
+    return total ?? 0;
+  };
+  const [{ data, error }, written, followedUp, replies] = await Promise.all([
+    supabase.from("autopilot_settings").select("*").limit(1).single(),
+    count("outreach_messages", "sent_at", [1]),
+    count("outreach_messages", "sent_at", [2, 3]),
+    count("outreach_replies", "created_at"),
+  ]);
+  if (error) throw error;
+  return { settings: data as AutopilotSettings, week: { written, followedUp, replies } };
+};
+
+export const updateAutopilot = async (userId: string, changes: AutopilotChanges) => {
+  const { error } = await supabase.from("autopilot_settings").update(changes).eq("user_id", userId);
+  if (error) throw error;
+};
+
+export const previewAutopilot = async () => {
+  const { data, error } = await supabase.functions.invoke("autopilot", { body: { action: "preview" } });
+  if (error) throw error;
+  return data as AutopilotPreview;
 };
 
 export const invokeGeneratePlan = async () => {
@@ -292,13 +355,20 @@ export const supabaseDataGateway: DataGateway = {
   fetchLeads,
   fetchLatestPlan,
   fetchLeadDetail,
+  createLead,
+  fetchActivities,
+  logActivity,
   updateLead,
   importLeads,
   markLeadPushed,
   invokeWebhookPush,
   invokeSearchConfreres,
   invokeQualifyLeads,
+  invokeFindEmail,
   invokeImportDirectory,
+  fetchAutopilot,
+  updateAutopilot,
+  previewAutopilot,
   invokeGeneratePlan,
   uploadCapturePhoto,
   processCapture,

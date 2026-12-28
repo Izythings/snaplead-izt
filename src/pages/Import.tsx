@@ -3,6 +3,7 @@ import { Building2, FileSpreadsheet, UploadCloud } from "lucide-react";
 import DirectoryImportModal from "../components/DirectoryImportModal";
 import PhotoDropzone, { type PhotoItem } from "../components/PhotoDropzone";
 import { useToast } from "../components/StatusToast";
+import { PHOTO_CAPTURE_ENABLED } from "../domain/shared/constants";
 import { importCapture } from "../application/services/importCapture";
 import { buildImportedLeads, readCsvFile, type CsvRow } from "../infrastructure/browser/leadImport";
 import { supabaseDataGateway } from "../infrastructure/supabase/repository";
@@ -87,8 +88,8 @@ export default function Import() {
     <div>
       <header className="mb-6 border-b border-border pb-6">
         <div className="snap-label text-ember">Import</div>
-        <h1 className="mt-2 text-xl md:text-[30px]">Captures et fichiers de leads</h1>
-        <p className="snap-copy mt-2 text-sm md:text-base">Importez des photos terrain ou une liste CSV prête pour la prospection.</p>
+        <h1 className="mt-2 text-xl md:text-[30px]">Importer des leads</h1>
+        <p className="snap-copy mt-2 text-sm md:text-base">Depuis un fichier CSV ou l'annuaire public des entreprises.</p>
       </header>
 
       <section className="snap-panel mb-8 p-4 md:p-5">
@@ -140,37 +141,41 @@ export default function Import() {
       </section>
       {directoryOpen && <DirectoryImportModal onClose={() => setDirectoryOpen(false)} />}
 
-      <div className="mb-4">
-        <div className="snap-label text-muted">Captures terrain</div>
-        <h2 className="mt-1 text-lg">Importer des photos</h2>
-      </div>
-      <PhotoDropzone onPhotos={(items) => setPhotos((current) => [...items, ...current])} />
-      {photos.length > 0 && (
+      {PHOTO_CAPTURE_ENABLED && (
         <>
-          <div className="mt-5 flex justify-end">
-            <button disabled={running} onClick={uploadAll} className="snap-button w-full disabled:opacity-50 sm:w-auto">
-              Lancer le traitement
-            </button>
+          <div className="mb-4">
+            <div className="snap-label text-muted">Captures terrain</div>
+            <h2 className="mt-1 text-lg">Importer des photos</h2>
           </div>
-          <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {photos.map((photo) => (
-              <article key={photo.id} className="snap-panel overflow-hidden">
-                <img src={photo.preview} alt={`Aperçu de ${photo.file.name}`} className="h-44 w-full object-cover" />
-                <div className="p-4">
-                  <div className="mb-2 flex items-center justify-between">
-                    <div className="truncate font-semibold">{photo.file.name}</div>
-                    <span className="text-xs text-muted">{photo.status}</span>
-                  </div>
-                  <div className="grid gap-1 text-sm text-muted">
-                    <span>{photo.exif.address || "Adresse EXIF absente"}</span>
-                    <span className="mono">{photo.exif.lat && photo.exif.lng ? `${photo.exif.lat.toFixed(5)}, ${photo.exif.lng.toFixed(5)}` : "GPS absent"}</span>
-                    <span>{photo.exif.takenAt ? new Date(photo.exif.takenAt).toLocaleString("fr-FR") : "Date absente"}</span>
-                  </div>
-                  {photo.error && <p className="mt-2 text-sm text-destructive">{photo.error}</p>}
-                </div>
-              </article>
-            ))}
-          </div>
+          <PhotoDropzone onPhotos={(items) => setPhotos((current) => [...items, ...current])} />
+          {photos.length > 0 && (
+            <>
+              <div className="mt-5 flex justify-end">
+                <button disabled={running} onClick={uploadAll} className="snap-button w-full disabled:opacity-50 sm:w-auto">
+                  Lancer le traitement
+                </button>
+              </div>
+              <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {photos.map((photo) => (
+                  <article key={photo.id} className="snap-panel overflow-hidden">
+                    <img src={photo.preview} alt={`Aperçu de ${photo.file.name}`} className="h-44 w-full object-cover" />
+                    <div className="p-4">
+                      <div className="mb-2 flex items-center justify-between">
+                        <div className="truncate font-semibold">{photo.file.name}</div>
+                        <span className="text-xs text-muted">{photo.status}</span>
+                      </div>
+                      <div className="grid gap-1 text-sm text-muted">
+                        <span>{photo.exif.address || "Adresse EXIF absente"}</span>
+                        <span className="mono">{photo.exif.lat && photo.exif.lng ? `${photo.exif.lat.toFixed(5)}, ${photo.exif.lng.toFixed(5)}` : "GPS absent"}</span>
+                        <span>{photo.exif.takenAt ? new Date(photo.exif.takenAt).toLocaleString("fr-FR") : "Date absente"}</span>
+                      </div>
+                      {photo.error && <p className="mt-2 text-sm text-destructive">{photo.error}</p>}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
         </>
       )}
     </div>

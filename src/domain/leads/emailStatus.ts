@@ -2,7 +2,7 @@
 // Les règles côté Edge Function vivent dans supabase/functions/_shared/email-discovery.ts.
 import type { Lead, EmailStatus } from "../shared/types";
 
-type EmailFields = Pick<Lead, "email" | "email_status" | "campaign_status">;
+type EmailFields = Pick<Lead, "email" | "email_status" | "campaign_status" | "status">;
 
 /** Lead sans email trouvé après recherche : à joindre par téléphone, exclu des séquences. */
 export const isPhoneOnly = (lead: Pick<Lead, "email_status">) => lead.email_status === "not_found";
@@ -11,8 +11,9 @@ export const isPhoneOnly = (lead: Pick<Lead, "email_status">) => lead.email_stat
 export const hasUsableEmail = (lead: Pick<Lead, "email" | "email_status">) =>
   Boolean(lead.email) && (lead.email_status === "valid" || lead.email_status === "unchecked" || !lead.email_status);
 
+/** Jamais vers un client, un lead perdu ou écarté. */
 export const canLaunchCampaign = (lead: EmailFields) =>
-  hasUsableEmail(lead) && ["ready", "failed"].includes(lead.campaign_status);
+  !["won", "lost", "archived"].includes(lead.status) && hasUsableEmail(lead) && ["ready", "failed"].includes(lead.campaign_status);
 
 export const emailStatusLabels: Record<EmailStatus, string> = {
   unchecked: "Non vérifié",
@@ -20,6 +21,7 @@ export const emailStatusLabels: Record<EmailStatus, string> = {
   invalid_syntax: "Email invalide",
   no_mx: "Domaine sans MX",
   not_found: "Téléphone seulement",
+  bounced: "Adresse refusée",
 };
 
 export const emailSourceLabels: Record<string, string> = {

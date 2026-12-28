@@ -1,3 +1,6 @@
+/** Photos terrain masquées de l'interface (décision du 27/12/2026). Le code et les fonctions restent en place. */
+export const PHOTO_CAPTURE_ENABLED: boolean = false;
+
 export const CSV_HEADERS = [
   "ordre",
   "type",
