@@ -27,6 +27,7 @@ import {
   type ReplyKind,
 } from "../_shared/outreach.ts";
 import { qualifyCompany, qualifyContact } from "../_shared/qualification.ts";
+import { fetchWithJwtRetry } from "./jwt-retry.ts";
 
 type Db = ReturnType<typeof adminClient>;
 // deno-lint-ignore no-explicit-any
@@ -116,7 +117,8 @@ const siblingsOf = async (db: Db, lead: Row): Promise<Row[]> => {
 };
 
 const refillPool = async (db: Db, settings: Row) => {
-  const { count, error } = await db.from("leads").select("id", { count: "exact", head: true })
+  // HEAD masque le corps des erreurs PostgREST. GET limité conserve le décompte exact.
+  const { count, error } = await db.from("leads").select("id", { count: "exact" }).limit(1)
     .eq("user_id", settings.user_id).is("autopilot_state", null).in("status", OPEN_STATUSES);
   if (error) throw error;
   if ((count ?? 0) >= POOL_MINIMUM) return;
@@ -136,7 +138,7 @@ const nextProspect = async (db: Db, settings: Row, now: Date): Promise<Row | nul
   await refillPool(db, settings);
 
   const monthStart = `${parisDay(now).slice(0, 7)}-01T00:00:00Z`;
-  const { count: lookups, error } = await db.from("leads").select("id", { count: "exact", head: true })
+  const { count: lookups, error } = await db.from("leads").select("id", { count: "exact" }).limit(1)
     .eq("user_id", settings.user_id).gte("digital_checked_at", monthStart);
   if (error) throw error;
   let placesLeft = PLACES_MONTHLY_CAP - (lookups ?? 0);
@@ -496,7 +498,7 @@ const sameSecret = (left: string, right: string) => {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  const db = adminClient();
+  const db = adminClient(fetchWithJwtRetry());
   const now = new Date();
   try {
     const body = (await req.json()) as Row;
