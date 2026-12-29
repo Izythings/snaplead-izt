@@ -47,7 +47,7 @@ jobs:
           EXPECTED_MIGRATIONS: ${{ inputs.expected_migrations }}
         run: |
           : "${SUPABASE_ACCESS_TOKEN:?Missing SUPABASE_ACCESS_TOKEN}"
-          : "${SUPABASE_DB_PASSWORD:?Missing SUPABASE_DB_PASSWORD}"
+          if [[ -z "$SUPABASE_DB_PASSWORD" ]]; then unset SUPABASE_DB_PASSWORD; fi
           if [[ ! -f supabase/config.toml ]]; then
             supabase init
           fi
