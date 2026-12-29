@@ -90,7 +90,8 @@ Pablo does not have time to prospect: this is the main path, everything else is 
 ### Cold Email
 
 - First sentence: one concrete detail taken from the prospect's own site. `draftProblem` checks that the quoted evidence really is on the site; otherwise a sober trade-specific fallback is sent, never an invented detail.
-- One situation of their trade, one KarayCRM feature, one short question about how they work. 45 to 95 words, no price, no offer, no link. The Calendly link only appears in the first follow-up.
+- Hook (Pablo's decision, 29/12/2026): offer to redo one of their quotes or intervention reports in KarayCRM and send back the result. Ask for the document with the customer's name hidden. Never promise a video, a deadline or an identical copy (`draftProblem` refuses it). A reply with a document attached becomes `interested`; only the file name is read, never its content.
+- One KarayCRM feature, one short question that asks for the document. 45 to 95 words, no price, no offer, no link. The Calendly link only appears in the first follow-up.
 - Banned wording lives in `BANNED` (`outreach.ts`). The old "je sais que vous recevez beaucoup de mails" opening is retired.
 - Signature, origin of the address and opt-out are added by code, never by the model. They are legally required for B2B prospecting.
 - Sent as text + light HTML (`emailHtml`): short paragraphs, signature, small legal line. No banner, image or button: it must look like a personal email.
