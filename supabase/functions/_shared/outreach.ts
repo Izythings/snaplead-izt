@@ -144,6 +144,8 @@ const BANNED = [
   "n hesitez pas", "impressionne", "revolution", "je reviens vers vous", "gratuit", "sans engagement",
 ];
 
+const PROMISES = /(?<!\p{L})(vid[ée]os?|[àa] l['’]identique|copie identique|(sous|dans les?|dans|d['’]ici|en) (\d+|une?|deux|trois|quelques) ?(h|j|heures?|minutes?|jours?|semaines?))(?!\p{L})/iu;
+
 /** null si le message peut partir seul, sinon la raison du refus. */
 export const draftProblem = (draft: Partial<Draft> | null | undefined, siteText: string): string | null => {
   if (!draft) return "réponse illisible";
@@ -158,10 +160,12 @@ export const draftProblem = (draft: Partial<Draft> | null | undefined, siteText:
   if (!body.includes("KarayCRM")) return "KarayCRM n'est pas nommé";
   if (!body.includes("?")) return "aucune question";
   if (!/\b(devis|rapports?)\b/i.test(body)) return "le mail ne demande ni devis ni rapport d'intervention";
-  if (!/masqu|cach|sans le nom/.test(fold(body))) return "il manque la précision : nom du client masqué";
+  const ask = body.split(/(?<=[.!?])\s+/).filter((sentence) => sentence.trim().endsWith("?")).at(-1) ?? "";
+  if (!/\b(envo|transme|partag)|suivre/.test(fold(ask))) return "la question finale ne demande pas d'envoyer le document";
+  if (!/masqu|cach|effac|retir|sans (le |son )?nom/.test(fold(body))) return "il manque la précision : nom du client masqué";
   const emails = [subject, body, followup1, followup2].join("\n");
   if (/https?:|www\.|@/i.test(emails)) return "lien ou adresse dans le texte";
-  if (/\b(vid[ée]os?|à l'identique|copie identique|sous \d+ ?h|en \d+ ?(h|heures?|minutes?|jours?))\b/i.test(emails)) return "promesse de vidéo, de copie ou de délai";
+  if (PROMISES.test(emails)) return "promesse de vidéo, de copie ou de délai";
   if (/€|\beuros?\b|\d\s*%/i.test(emails)) return "prix ou promesse chiffrée";
   if (/[\[\]{}<>—]|\p{Extended_Pictographic}/u.test(emails)) return "caractère interdit";
   if (/^\s*(bonjour|salut|bonsoir)/i.test(body)) return "bonjour en trop";
@@ -219,7 +223,7 @@ export const fallbackDraft = (facts: ProspectFacts): Draft => {
     evidence: null,
     subject: copy.subject,
     body: `Je m'appelle Pablo, j'ai créé KarayCRM, un logiciel pour les artisans du terrain.\n\n${copy.situation}.\n\nPlutôt qu'une présentation, je vous propose un essai sur un document de ${facts.company}. Je le refais dans KarayCRM, je vous renvoie le résultat et vous jugez.\n\nVous m'envoyez ${copy.document} déjà fait, avec le nom du client masqué ?`,
-    followup1: `Une photo prise au téléphone suffit, même d'un ancien document. Je refais ${copy.document} de chez vous dans KarayCRM et je vous renvoie le résultat. Vous en avez un sous la main ?`,
+    followup1: `Une photo prise au téléphone suffit, même d'un ancien document, avec le nom du client caché. Je refais ${copy.document} de chez vous dans KarayCRM et je vous renvoie le résultat. Vous en avez un sous la main ?`,
     followup2: "Dernier message de ma part. Ma proposition reste ouverte : un de vos documents, refait dans KarayCRM, pour juger sur du concret. Il suffit de répondre avec le fichier ou une photo.",
     call: `Ouverture : Bonjour, Pablo, de KarayCRM. J'ai créé un logiciel pour les entreprises comme ${facts.company}. Vous avez une minute ?\nQuestion : ${copy.question}\nS'il est preneur : Envoyez-moi ${copy.document} déjà fait, avec le nom du client masqué, à pablo@karaycrm.fr. Je le refais dans KarayCRM et je vous rappelle pour vous le montrer.\nS'il est occupé : Pas de souci, je vous rappelle quand ?`,
   };
@@ -335,18 +339,17 @@ const findPart = (part: GmailPart | undefined, mimeType: string): string | null 
 
 const DOCUMENT_NAME = /\.(pdf|docx?|xlsx?|odt|ods|pages|numbers)$/i;
 const IMAGE_NAME = /\.(jpe?g|png|heic|heif|webp|tiff?)$/i;
-/** En dessous, une image est presque toujours un logo de signature. */
-const PHOTO_MIN_BYTES = 80_000;
+/** Images que les messageries ajoutent aux signatures. */
+const SIGNATURE_IMAGE = /^image\d{3}\.|logo|signature|banni[eè]re|banner|facebook|linkedin|instagram/i;
 
 /** Noms des documents et photos joints. Les images de signature sont ignorées, le contenu n'est jamais lu. */
 export const attachedDocuments = (part: GmailPart | undefined): string[] => {
   if (!part) return [];
-  const name = (part.filename ?? "").trim();
-  const inline = part.headers?.some((item) => (item.name.toLowerCase() === "content-disposition" && /^inline/i.test(item.value.trim())));
-  const isDocument = DOCUMENT_NAME.test(name) || (Boolean(name) && part.mimeType === "application/pdf");
-  // iPhone joint ses photos en « inline » : la taille départage, pas la disposition.
-  const isPhoto = IMAGE_NAME.test(name) && (part.body?.size ?? 0) >= (inline ? 2 * PHOTO_MIN_BYTES : PHOTO_MIN_BYTES);
-  const own = isDocument || isPhoto ? [name.replace(/[\r\n]+/g, " ").slice(0, 80)] : [];
+  const name = (part.filename ?? "").replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").trim();
+  const size = part.body?.size ?? 0;
+  const isDocument = DOCUMENT_NAME.test(name) || part.mimeType === "application/pdf";
+  const isPhoto = IMAGE_NAME.test(name) && size >= (SIGNATURE_IMAGE.test(name) ? 500_000 : 40_000);
+  const own = isDocument || isPhoto ? [Array.from(name || "document.pdf").slice(0, 80).join("")] : [];
   return [...own, ...(part.parts ?? []).flatMap(attachedDocuments)];
 };
 
@@ -365,7 +368,8 @@ export const parseGmailMessage = (message: { id?: string; threadId?: string; sni
   const header = (name: string) => message.payload?.headers?.find((item) => item.name.toLowerCase() === name)?.value ?? "";
   const plain = findPart(message.payload, "text/plain");
   const html = plain ? null : findPart(message.payload, "text/html");
-  const full = plain ?? (html ? htmlToText(html.replace(/<blockquote[\s\S]*$/i, "")) : message.snippet ?? "");
+  const full = plain ?? (html ? htmlToText(html.replace(/<blockquote[\s\S]*$/i, "")) : "");
+  const documents = attachedDocuments(message.payload);
   return {
     id: message.id ?? "",
     threadId: message.threadId ?? "",
@@ -373,17 +377,19 @@ export const parseGmailMessage = (message: { id?: string; threadId?: string; sni
     subject: header("subject"),
     autoSubmitted: header("auto-submitted"),
     precedence: header("precedence"),
-    text: (stripQuoted(full) || message.snippet || "").slice(0, 4000),
-    documents: attachedDocuments(message.payload),
+    // Fichier envoyé sans un mot : l'extrait de Gmail serait notre propre mail cité.
+    text: (stripQuoted(full) || (documents.length ? "(sans texte)" : stripQuoted(message.snippet ?? "") || message.snippet) || "").slice(0, 4000),
+    documents,
   };
 };
 
 /** Cas certains, sans IA. null : à faire classer. */
-export const obviousReplyKind = (reply: { from: string; subject: string; text: string; autoSubmitted?: string; precedence?: string }): ReplyKind | null => {
+export const obviousReplyKind = (reply: { from: string; subject: string; text: string; autoSubmitted?: string; precedence?: string; documents?: string[] }): ReplyKind | null => {
   if (/mailer-daemon|postmaster@/i.test(reply.from) || /^(undeliver|delivery status|échec de la remise|non remis)/i.test(reply.subject)) return "bounce";
   const text = fold(reply.text);
   if (/^(merci de )?(stop|desinscri\w*|desabonn\w*|unsubscribe|ne (me|nous) (contactez|ecrivez) plus)\b/.test(text) && words(text) <= 25) return "unsubscribe";
-  if (/ne (plus|pas) (me|nous) (contacter|ecrire|solliciter)|(retirez|supprimez) (moi|nous|mon adresse|notre adresse)/.test(text)) return "unsubscribe";
+  // Avec un document joint, « ne pas nous écrire sur cette boîte » est une consigne, pas une opposition : l'IA tranche.
+  if (!reply.documents?.length && /ne (plus|pas) (me|nous) (contacter|ecrire|solliciter)|(retirez|supprimez) (moi|nous|mon adresse|notre adresse)/.test(text)) return "unsubscribe";
   if ((reply.autoSubmitted && reply.autoSubmitted.toLowerCase() !== "no") || /auto.?reply/i.test(reply.precedence ?? "") || /^(réponse automatique|automatic reply|absence|out of office)/i.test(reply.subject)) return "auto_reply";
   return null;
 };
@@ -397,7 +403,7 @@ Réponds uniquement par ce JSON :
   "kind": "interested (veut en savoir plus, propose un créneau) | question | not_interested | unsubscribe (ne veut plus être contacté) | auto_reply (absence, accusé de réception) | unknown",
   "summary": "ce qu'il dit, en une phrase courte",
   "advice": "ce que Pablo devrait faire, en une phrase courte",
-  "answer": "réponse courte que Pablo peut copier, vouvoiement, sans prix ni promesse. Vide si aucune réponse n'est utile"
+  "answer": "réponse courte que Pablo peut copier, vouvoiement, sans prix ni promesse. Vide si aucune réponse n'est utile. S'il a joint un document : remercier et dire que Pablo le refait dans KarayCRM, sans délai"
 }`;
 
 const KINDS: ReplyKind[] = ["interested", "question", "not_interested", "unsubscribe", "auto_reply", "unknown"];
@@ -413,7 +419,7 @@ const cityOf = (lead: NotifiedLead) => (lead.ville ? ` (${readableName(lead.vill
 export const replyNotification = (lead: NotifiedLead, reply: { kind: ReplyKind; text: string; documents?: string[]; summary?: string; advice?: string; answer?: string }) => {
   if (reply.kind === "auto_reply" || reply.kind === "bounce" || reply.kind === "unsubscribe") return null; // repris dans le bilan
   const titles: Partial<Record<ReplyKind, string>> = { interested: "🔥 Intéressé", question: "❓ Question", not_interested: "Pas intéressé", unknown: "Réponse à lire" };
-  const documents = reply.documents ?? [];
+  const documents = reply.kind === "interested" ? reply.documents ?? [] : [];
   return [
     `${documents.length ? "📎 Document reçu" : titles[reply.kind]} : ${nameOf(lead)}${cityOf(lead)}`,
     documents.length ? `À refaire dans KarayCRM, dans ta boîte Gmail : ${documents.slice(0, 5).join(", ")}` : null,
