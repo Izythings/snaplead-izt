@@ -399,12 +399,14 @@ const handleInbound = async (db: Db, userId: string, body: Row, now: Date) => {
   let details: { summary?: string; advice?: string; answer?: string } = {};
   if (kind === "unknown") {
     try {
-      const result = extractJson(await callClaude([{ type: "text", text: buildReplyPrompt(lead.nom_commercial || lead.raison_sociale || "", sent.body, reply.text) }], 700));
+      const result = extractJson(await callClaude([{ type: "text", text: buildReplyPrompt(lead.nom_commercial || lead.raison_sociale || "", sent.body, reply.text, reply.documents.length > 0) }], 700));
       kind = toReplyKind(result.kind);
       details = { summary: String(result.summary ?? ""), advice: String(result.advice ?? ""), answer: String(result.answer ?? "") };
     } catch (error) {
       console.error("classification", messageOf(error)); // la réponse part quand même en notification
     }
+    // Il a envoyé son document : c'est ce qu'on lui demandait, même si le texte est vide. Un refus ou une absence restent ce qu'ils sont.
+    if (reply.documents.length && (kind === "unknown" || kind === "question")) kind = "interested";
   }
 
   const stamp = { campaign_last_event_at: now.toISOString() };
@@ -422,15 +424,15 @@ const handleInbound = async (db: Db, userId: string, body: Row, now: Date) => {
       bounce: { ...stamp, campaign_status: "failed", campaign_error: "Adresse refusée par le serveur", email_status: "bounced", autopilot_state: "no_email", ...(lead.status === "contacted" ? { status: "actionable" } : {}) },
       unsubscribe: { ...stamp, campaign_status: "stopped", status: "lost", next_action_at: null, next_action: null },
       not_interested: { ...stamp, campaign_status: "replied", campaign_replied_at: now.toISOString(), status: "lost", next_action_at: null, next_action: null },
-      interested: { ...stamp, campaign_status: "replied", campaign_replied_at: now.toISOString(), status: "interested", next_action_at: parisDay(now), next_action: lead.telephone ? "Appeler" : "Répondre" },
+      interested: { ...stamp, campaign_status: "replied", campaign_replied_at: now.toISOString(), status: "interested", next_action_at: parisDay(now), next_action: reply.documents.length ? "Refaire son document dans KarayCRM" : lead.telephone ? "Appeler" : "Répondre" },
       question: { ...stamp, campaign_status: "replied", campaign_replied_at: now.toISOString(), next_action_at: parisDay(now), next_action: "Répondre" },
       unknown: { ...stamp, campaign_status: "replied", campaign_replied_at: now.toISOString(), next_action_at: parisDay(now), next_action: "Lire la réponse" },
     };
     await updateLead(db, lead.id, changes[kind]);
   }
-  await logActivity(db, lead, `Réponse reçue : ${reply.text || reply.subject}`, kind === "interested" ? "interested" : kind === "not_interested" || kind === "unsubscribe" ? "not_interested" : null);
+  await logActivity(db, lead, `Réponse reçue : ${reply.text || reply.subject}${reply.documents.length ? `\n\nPièces jointes : ${reply.documents.join(", ")}` : ""}`, kind === "interested" ? "interested" : kind === "not_interested" || kind === "unsubscribe" ? "not_interested" : null);
   must(await db.from("outreach_replies").insert({ gmail_message_id: reply.id, user_id: userId, lead_id: lead.id, kind, summary: details.summary ?? null, body: reply.text }).select("gmail_message_id"));
-  return { notify: replyNotification(lead, { kind, text: reply.text || reply.subject, ...details }) };
+  return { notify: replyNotification(lead, { kind, text: reply.text || reply.subject, documents: reply.documents, ...details }) };
 };
 
 const pickCalls = async (db: Db, userId: string, now: Date): Promise<Row[]> => {

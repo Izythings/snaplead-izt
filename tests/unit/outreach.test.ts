@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  addBusinessDays, airOut, buildDigest, buildDraftPrompt, buildGmailSend, composeEmail, dailyNewLimit, draftProblem, emailHtml, fallbackDraft, htmlToText,
+  attachedDocuments,  addBusinessDays, airOut, buildDigest, buildDraftPrompt, buildGmailSend, composeEmail, dailyNewLimit, draftProblem, emailHtml, fallbackDraft, htmlToText,
   inSendWindow, isWorkDay, obviousReplyKind, parisDay, parisDayStart, parseGmailMessage, readableName, replyNotification, stripQuoted, tradeOf,
 } from "../../supabase/functions/_shared/outreach.ts";
 
@@ -10,7 +10,7 @@ const site = "Froid Alpin installe et dépanne les chambres froides des bouchers
 const good = {
   evidence: "dépanne les chambres froides des bouchers et restaurateurs",
   subject: "vos chambres froides",
-  body: "Vous dépannez les chambres froides de bouchers et de restaurateurs dans le Rhône, sept jours sur sept. J'imagine qu'il faut retrouver vite ce qui a été fait la dernière fois sur la machine. J'ai créé KarayCRM, où chaque équipement garde son historique, consultable depuis le téléphone du technicien. Aujourd'hui, cet historique, vous le retrouvez où ?",
+  body: "Vous dépannez les chambres froides de bouchers et de restaurateurs dans le Rhône, sept jours sur sept. J'ai créé KarayCRM, où le rapport se remplit et se signe sur le téléphone du technicien.\n\nPlutôt qu'une présentation, je vous propose de refaire un de vos rapports d'intervention dedans et de vous renvoyer le résultat.\n\nVous m'en envoyez un, avec le nom du client masqué ?",
   followup1: "Autre cas courant en froid : le CERFA fluides. Dans KarayCRM, il se remplit depuis l'intervention. Chez vous, qui s'en occupe, le technicien ou le bureau ?",
   followup2: "Dernier message de ma part. Est-ce que le suivi des machines est un sujet chez vous en ce moment ? Sinon, je n'insiste pas.",
   call: "Ouverture : Bonjour, Pablo, de KarayCRM. Vous dépannez des chambres froides pour des bouchers, c'est bien ça ?\nQuestion : Vous retrouvez l'historique d'une machine comment ?\nS'il est preneur : Je vous montre en quinze minutes. Demain matin ?\nS'il est occupé : Je vous rappelle quand ?",
@@ -52,6 +52,43 @@ test("refuse détail inventé, formules creuses, prix, lien, tiret long", () => 
   assert.match(draftProblem({ ...good, body: "Bonjour, " + good.body }, site)!, /bonjour/);
   assert.match(draftProblem({ ...good, subject: "a\r\nBcc: x" }, site)!, /objet/);
   assert.equal(draftProblem(null, site), "réponse illisible");
+});
+
+test("l'accroche demande un document masqué et ne promet ni vidéo, ni copie, ni délai", () => {
+  assert.match(draftProblem({ ...good, body: good.body.replace("rapports d'intervention", "documents").replace("le rapport se", "tout se") }, site)!, /ni devis ni rapport/);
+  assert.match(draftProblem({ ...good, body: good.body.replace(", avec le nom du client masqué", "") }, site)!, /masqué/);
+  assert.match(draftProblem({ ...good, body: good.body.replace("Vous m'en envoyez un, avec le nom du client masqué ?", "Le nom du client reste caché. Vous faites comment aujourd'hui ?") }, site)!, /question finale/);
+  for (const promise of ["Je vous envoie une vidéo.", "Vous aurez une copie identique.", "Vous l'avez sous 48 h.", "C'est prêt en 2 jours.", "Je le refais à l'identique.", "Je le refais à l’identique.", "Reçu sous 48 heures.", "Vous l'avez d'ici 48h.", "Prêt sous deux jours.", "Prêt en une heure."]) {
+    assert.match(draftProblem({ ...good, followup1: promise }, site)!, /promesse/, promise);
+  }
+});
+
+test("repère le document joint, ignore le logo de signature", () => {
+  const part = (filename: string, mimeType: string, size: number, disposition = "attachment") => ({ filename, mimeType, headers: [{ name: "Content-Disposition", value: `${disposition}; filename="${filename}"` }], body: { size } });
+  const names = (...parts: object[]) => attachedDocuments({ mimeType: "multipart/mixed", parts: [{ mimeType: "text/plain", body: { data: "" } }, ...parts] });
+  assert.deepEqual(names(part("devis 12.pdf", "application/pdf", 30_000)), ["devis 12.pdf"]);
+  assert.deepEqual(names(part("Rapport.docx", "application/octet-stream", 9_000)), ["Rapport.docx"]);
+  assert.deepEqual(names(part("IMG_0412.HEIC", "image/heic", 1_900_000, "inline")), ["IMG_0412.HEIC"]);
+  assert.deepEqual(names(part("logo.png", "image/png", 12_000, "inline"), part("facebook.png", "image/png", 3_000)), []);
+  assert.deepEqual(names(part("image001.png", "image/png", 200_000, "inline"), part("Logo CVC.png", "image/png", 90_000)), []);
+  assert.deepEqual(names(part("IMG-20261229-WA0001.jpg", "image/jpeg", 60_000)), ["IMG-20261229-WA0001.jpg"]);
+  assert.deepEqual(names(part("invite.ics", "text/calendar", 2_000)), []);
+  const parsed = parseGmailMessage({ id: "m", threadId: "t", payload: { parts: [part("devis.pdf", "application/pdf", 50_000)] } });
+  assert.deepEqual(parsed.documents, ["devis.pdf"]);
+  assert.equal(parseGmailMessage({ snippet: "Bonjour, Je m'appelle Pablo", payload: { parts: [part("devis.pdf", "application/pdf", 50_000)] } }).text, "(sans texte)");
+});
+
+test("une consigne avec document n'est pas une opposition, un stop le reste", () => {
+  const kind = (text: string, documents: string[]) => obviousReplyKind({ from: "x@y.fr", subject: "Re: x", text, documents });
+  assert.equal(kind("Voici le devis. Merci de ne pas me contacter avant lundi.", ["devis.pdf"]), null);
+  assert.equal(kind("Merci de ne pas me contacter.", []), "unsubscribe");
+  assert.equal(kind("Stop", ["cgv.pdf"]), "unsubscribe");
+  assert.match(replyNotification({ nom_commercial: "A" }, { kind: "not_interested", text: "Non", documents: ["cgv.pdf"] })!, /^Pas intéressé/);
+});
+
+test("un document reçu est annoncé en premier", () => {
+  const text = replyNotification({ nom_commercial: "Froid Alpin" }, { kind: "interested", text: "Voilà", documents: ["devis.pdf"] })!;
+  assert.match(text, /^📎 Document reçu : Froid Alpin\n\nÀ refaire dans KarayCRM[^\n]*devis\.pdf/);
 });
 
 test("les versions de secours respectent leurs propres règles", () => {
