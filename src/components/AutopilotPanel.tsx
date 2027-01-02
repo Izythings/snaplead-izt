@@ -55,13 +55,17 @@ export default function AutopilotPanel() {
   const [writing, setWriting] = useState(false);
   const [preview, setPreview] = useState<AutopilotPreview | null>(null);
 
+  // Le formulaire ne se remet à zéro que si les réglages changent vraiment : un rechargement identique
+  // (double appel en développement, ajout d'une exclusion) ne doit pas effacer ce que Pablo est en train de saisir.
+  const settingsKey = state ? JSON.stringify([state.settings.naf, state.settings.departements, state.settings.call_first_departements ?? [], state.settings.daily_new]) : "";
   useEffect(() => {
     if (!state) return;
     setNaf(state.settings.naf);
     setDepartements(state.settings.departements.join(", "));
     setCallFirst((state.settings.call_first_departements ?? []).join(", "));
     setDailyNew(String(state.settings.daily_new));
-  }, [state]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settingsKey]);
 
   if (failed) return <section className="snap-panel mb-6 p-5"><h2 className="font-semibold">Pilote automatique</h2><p className="mt-1 text-sm text-muted">Indisponible. La migration 012 n'est peut-être pas passée.</p></section>;
   if (!state) return null;
