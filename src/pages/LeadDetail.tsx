@@ -247,6 +247,13 @@ export default function LeadDetail() {
         </p>
       )}
 
+      {lead.autopilot_state === "review" && !lead.autopilot_confirmed && (
+        <section className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm" aria-label="À vérifier">
+          <p className="flex min-w-0 max-w-2xl gap-2 text-warning"><TriangleAlert size={18} className="mt-0.5 shrink-0" />À vérifier : le pilote n'écrit pas à cette entreprise tant que tu n'as pas confirmé qu'elle est la bonne et qu'elle exerce un métier cible. Corrige la fiche si besoin.</p>
+          <button type="button" onClick={() => updateLead({ autopilot_confirmed: true, autopilot_state: null })} className="snap-button-secondary">Confirmer, le pilote peut écrire</button>
+        </section>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="min-w-0 space-y-6">
           <section className="snap-panel flex flex-wrap items-center justify-between gap-3 p-4" aria-label="Prochaine action">

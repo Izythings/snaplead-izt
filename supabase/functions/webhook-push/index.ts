@@ -1,6 +1,7 @@
 import { adminClient, authenticatedAccount, AuthenticationError } from "../_shared/api.ts";
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { isEmailCampaignEligible } from "../_shared/email-discovery.ts";
+import { matchExclusion, type Exclusion } from "../_shared/screening.ts";
 
 const defaultPayload = (lead: any) => ({
   source: "leadsnap",
@@ -94,6 +95,14 @@ Deno.serve(async (req) => {
 
     if (isCampaign && !body.test && !isEmailCampaignEligible(lead.email_status)) {
       return json({ error: "Email non vérifié (syntaxe ou MX invalide) : lead exclu de la campagne." }, 422);
+    }
+
+    if (isCampaign && !body.test) {
+      const { data: exclusions, error: exclusionError } = await supabase.from("outreach_exclusions").select("label, siren, telephone").eq("user_id", accountOwnerId);
+      if (exclusionError) throw exclusionError;
+      if (matchExclusion(lead, (exclusions ?? []) as Exclusion[])) {
+        return json({ error: "Entreprise exclue : aucune campagne ne peut partir." }, 422);
+      }
     }
 
     let query = supabase.from("webhook_configs").select("*").eq("user_id", accountOwnerId).eq("is_active", true);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { autopilotStatus, autopilotTrades, parseDepartements, type AutopilotChanges, type AutopilotPreview, type AutopilotState } from "../domain/leads/autopilot";
+import { autopilotStatus, autopilotTrades, parseDepartements, parseExclusion, parseOptionalDepartements, type AutopilotChanges, type AutopilotPreview, type AutopilotState } from "../domain/leads/autopilot";
 import { supabaseDataGateway } from "../infrastructure/supabase/repository";
 import Dialog from "./Dialog";
 import { useToast } from "./StatusToast";
@@ -47,17 +47,25 @@ export default function AutopilotPanel() {
   const toast = useToast();
   const [naf, setNaf] = useState<string[]>([]);
   const [departements, setDepartements] = useState("");
+  const [callFirst, setCallFirst] = useState("");
   const [dailyNew, setDailyNew] = useState("10");
+  const [excluded, setExcluded] = useState({ label: "", siren: "", telephone: "", reason: "" });
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [writing, setWriting] = useState(false);
   const [preview, setPreview] = useState<AutopilotPreview | null>(null);
 
+  // Le formulaire ne se remet à zéro que si les réglages changent vraiment : un rechargement identique
+  // (double appel en développement, ajout d'une exclusion) ne doit pas effacer ce que Pablo est en train de saisir.
+  const settingsKey = state ? JSON.stringify([state.settings.naf, state.settings.departements, state.settings.call_first_departements ?? [], state.settings.daily_new]) : "";
   useEffect(() => {
     if (!state) return;
     setNaf(state.settings.naf);
     setDepartements(state.settings.departements.join(", "));
+    setCallFirst((state.settings.call_first_departements ?? []).join(", "));
     setDailyNew(String(state.settings.daily_new));
-  }, [state]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settingsKey]);
 
   if (failed) return <section className="snap-panel mb-6 p-5"><h2 className="font-semibold">Pilote automatique</h2><p className="mt-1 text-sm text-muted">Indisponible. La migration 012 n'est peut-être pas passée.</p></section>;
   if (!state) return null;
@@ -65,8 +73,9 @@ export default function AutopilotPanel() {
   const { settings } = state;
   const status = autopilotStatus(settings, new Date());
   const zones = parseDepartements(departements);
+  const callZones = parseOptionalDepartements(callFirst);
   const daily = Number(dailyNew);
-  const valid = naf.length > 0 && zones !== null && Number.isInteger(daily) && daily >= 1 && daily <= 30;
+  const valid = naf.length > 0 && zones !== null && callZones !== null && Number.isInteger(daily) && daily >= 1 && daily <= 30;
 
   const update = async (changes: AutopilotChanges, message: string) => {
     setBusy(true);
@@ -83,7 +92,37 @@ export default function AutopilotPanel() {
 
   const save = (event: FormEvent) => {
     event.preventDefault();
-    if (valid && zones) void update({ naf, departements: zones, daily_new: daily }, "Cible enregistrée");
+    if (valid && zones && callZones) void update({ naf, departements: zones, call_first_departements: callZones, daily_new: daily }, "Cible enregistrée");
+  };
+
+  const newExclusion = parseExclusion(excluded);
+  const addExclusion = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!newExclusion) return;
+    setBusy(true);
+    try {
+      await supabaseDataGateway.addOutreachExclusion(newExclusion);
+      setExcluded({ label: "", siren: "", telephone: "", reason: "" });
+      toast.success("Entreprise exclue. Plus aucun mail ne lui part.");
+      await load();
+    } catch (error) {
+      toast.error("Exclusion non enregistrée", error);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const removeExclusion = async (id: string) => {
+    setBusy(true);
+    try {
+      await supabaseDataGateway.removeOutreachExclusion(id);
+      toast.success("Exclusion retirée");
+      await load();
+    } catch (error) {
+      toast.error("Exclusion non retirée", error);
+    } finally {
+      setBusy(false);
+      setDeleting(null);
+    }
   };
 
   const writeExample = async () => {
@@ -115,7 +154,7 @@ export default function AutopilotPanel() {
         </div>
       </div>
 
-      <form onSubmit={save} className="mt-5 grid gap-4 border-t border-border pt-5 md:grid-cols-[1.3fr_1.3fr_8rem_auto] md:items-end">
+      <form onSubmit={save} className="mt-5 grid gap-4 border-t border-border pt-5 md:grid-cols-[1.3fr_1.3fr_1.3fr_8rem_auto] md:items-end">
         <fieldset>
           <legend className="mb-2 text-sm text-muted">Métiers</legend>
           <div className="space-y-1">
@@ -132,12 +171,41 @@ export default function AutopilotPanel() {
           <span className={`mt-1 block text-xs ${zones === null ? "text-destructive" : "text-muted"}`}>{zones === null ? "Numéros séparés par des virgules : 75, 2A, 971" : `${zones.length} département${zones.length > 1 ? "s" : ""}`}</span>
         </label>
         <label>
+          <span className="mb-2 block text-sm text-muted">Appel d'abord</span>
+          <input value={callFirst} onChange={(event) => setCallFirst(event.target.value)} aria-invalid={callZones === null} placeholder="Aucun" className="snap-input px-3 text-base sm:text-sm" />
+          <span className={`mt-1 block text-xs ${callZones === null ? "text-destructive" : "text-muted"}`}>{callZones === null ? "Numéros séparés par des virgules : 971, 972" : "Pas de mail avant 2 appels sans réponse"}</span>
+        </label>
+        <label>
           <span className="mb-2 block text-sm text-muted">Nouveaux par jour</span>
           <input type="number" min={1} max={30} value={dailyNew} onChange={(event) => setDailyNew(event.target.value)} className="snap-input px-3 text-base sm:text-sm" />
           <span className="mt-1 block text-xs text-muted">5 la première semaine</span>
         </label>
         <button type="submit" disabled={!valid || busy} className="snap-button-secondary disabled:opacity-50 md:mb-5">Enregistrer</button>
       </form>
+
+      <div className="mt-5 border-t border-border pt-5">
+        <h3 className="text-base">Entreprises exclues</h3>
+        <p className="mt-1 text-sm text-muted">Le pilote ne leur écrit plus, relances comprises. Le nom doit se retrouver en mots entiers, sans accents ni majuscules.</p>
+        <form onSubmit={addExclusion} className="mt-3 grid gap-3 md:grid-cols-[1.4fr_1fr_1fr_1.4fr_auto] md:items-end">
+          <label><span className="mb-1 block text-sm text-muted">Nom</span><input value={excluded.label} onChange={(event) => setExcluded({ ...excluded, label: event.target.value })} className="snap-input px-3 text-base sm:text-sm" /></label>
+          <label><span className="mb-1 block text-sm text-muted">SIREN (facultatif)</span><input inputMode="numeric" value={excluded.siren} onChange={(event) => setExcluded({ ...excluded, siren: event.target.value })} aria-invalid={Boolean(excluded.siren) && !newExclusion} className="snap-input px-3 text-base sm:text-sm" /></label>
+          <label><span className="mb-1 block text-sm text-muted">Téléphone (facultatif)</span><input inputMode="tel" value={excluded.telephone} onChange={(event) => setExcluded({ ...excluded, telephone: event.target.value })} className="snap-input px-3 text-base sm:text-sm" /></label>
+          <label><span className="mb-1 block text-sm text-muted">Motif (facultatif)</span><input value={excluded.reason} onChange={(event) => setExcluded({ ...excluded, reason: event.target.value })} className="snap-input px-3 text-base sm:text-sm" /></label>
+          <button type="submit" disabled={!newExclusion || busy} className="snap-button-secondary disabled:opacity-50">Ajouter</button>
+        </form>
+        {state.exclusions.length > 0 && (
+          <ul className="mt-3 divide-y divide-border text-sm">
+            {state.exclusions.map((item) => (
+              <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span className="min-w-0"><strong className="font-semibold">{item.label}</strong>{[item.siren && `SIREN ${item.siren}`, item.telephone, item.reason].filter(Boolean).map((part) => <span key={part} className="text-muted"> · {part}</span>)}</span>
+                {deleting === item.id
+                  ? <span className="flex gap-2"><button type="button" disabled={busy} onClick={() => void removeExclusion(item.id)} className="snap-button-secondary disabled:opacity-50">Confirmer le retrait</button><button type="button" onClick={() => setDeleting(null)} className="snap-button-secondary">Annuler</button></span>
+                  : <button type="button" onClick={() => setDeleting(item.id)} className="snap-button-secondary">Retirer</button>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       {preview && (
         <Dialog title={preview.subject} subtitle={`Exemple pour ${preview.company}. Rien n'est envoyé.`} onClose={() => setPreview(null)}>

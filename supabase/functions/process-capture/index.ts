@@ -10,6 +10,7 @@ import {
   searchPappers,
   searchSirene,
 } from "../_shared/api.ts";
+import { lookupCompany } from "../_shared/screening.ts";
 import { createConfreresForLead } from "../_shared/confreres.ts";
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { karayCrmContext } from "../_shared/sales-context.ts";
@@ -69,23 +70,19 @@ Deno.serve(async (req) => {
     if (!extracted.ville && capture.exif_city) extracted.ville = capture.exif_city;
     if (!extracted.adresse && capture.exif_address) extracted.adresse = capture.exif_address;
 
-    const sirene = await searchSirene(extracted.nom_commercial, extracted.ville);
-    let cached = null;
-    const siren = sirene?.uniteLegale?.siren ?? sirene?.siren;
-    if (siren) {
-      const { data } = await supabase
-        .from("leads")
-        .select("*")
-        .eq("user_id", accountOwnerId)
-        .eq("siren", siren)
-        .limit(1)
-        .maybeSingle();
-      cached = data;
-    }
-    const pappersSearch = cached ? null : await searchPappers({ q: extracted.nom_commercial, code_postal: null });
-    const pappersSiren = cached?.siren ?? pappersSearch?.resultats?.[0]?.siren ?? siren;
-    const pappers = cached ?? await getPappersCompany(pappersSiren);
+    // Sans nom lisible, aucune recherche : le premier résultat venu serait une autre entreprise.
+    const { named, sirene, pappers } = await lookupCompany(extracted, {
+      searchSirene,
+      findCachedLead: async (siren) => {
+        const { data } = await supabase.from("leads").select("*").eq("user_id", accountOwnerId).eq("siren", siren).limit(1).maybeSingle();
+        return data;
+      },
+      searchPappers,
+      getPappersCompany,
+    });
     const normalized = normalizeCompany(sirene, pappers, extracted, capture);
+    // Fiche à compléter à la main : ni SIREN ni email, et le pilote n'y touche pas avant confirmation.
+    if (!named) normalized.email = null;
     const companyQualification = qualifyCompany(normalized);
 
     const score = scoreLead({
@@ -131,6 +128,7 @@ Extracted photo data: ${JSON.stringify(extracted)}`;
       script_appel: generated.script_appel,
       email_prospection: generated.email_prospection,
       status: normalized.siren ? "enriched" : "identified",
+      ...(named ? {} : { autopilot_state: "review" }),
       capture_id: capture.id,
       user_id: capture.user_id,
       is_from_photo: true,
@@ -148,14 +146,16 @@ Extracted photo data: ${JSON.stringify(extracted)}`;
     }).eq("id", captureId);
 
     let digital = null;
-    try {
-      const { data, error } = await supabase.functions.invoke("enrich-digital", {
-        body: { lead_id: lead.id },
-      });
-      if (error) throw error;
-      digital = data;
-    } catch (digitalError) {
-      console.error("enrich-digital-after-process failed", digitalError);
+    if (named) {
+      try {
+        const { data, error } = await supabase.functions.invoke("enrich-digital", {
+          body: { lead_id: lead.id },
+        });
+        if (error) throw error;
+        digital = data;
+      } catch (digitalError) {
+        console.error("enrich-digital-after-process failed", digitalError);
+      }
     }
 
     let confreres = { created: 0 };

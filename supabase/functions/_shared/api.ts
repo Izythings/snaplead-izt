@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.8";
+import { runWithCriteria } from "./screening.ts";
 
 export const adminClient = (customFetch?: typeof fetch) =>
   createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", {
@@ -96,23 +97,25 @@ export const searchSirene = async (name?: string | null, city?: string | null) =
   return data.etablissements?.[0] ?? null;
 };
 
-export const searchPappers = async (params: Record<string, string | number | null | undefined>) => {
-  const key = Deno.env.get("PAPPERS_API_KEY");
-  if (!key) return null;
-  const search = new URLSearchParams({ api_token: key });
-  for (const [name, value] of Object.entries(params)) {
-    if (value !== null && value !== undefined && value !== "") search.set(name, String(value));
-  }
-  const response = await fetch(`https://api.pappers.fr/v2/recherche?${search}`);
-  console.log("[searchPappers] HTTP status", response.status);
-  if (!response.ok) {
-    console.error("[searchPappers] error response", await response.text());
-    return null;
-  }
-  const data = await response.json();
-  console.log("[searchPappers] raw result count", Array.isArray(data?.resultats) ? data.resultats.length : 0);
-  return data;
-};
+export const searchPappers = (params: Record<string, string | number | null | undefined>) =>
+  // Sans critère, Pappers renvoie n'importe quelle entreprise.
+  runWithCriteria(params, async () => {
+    const key = Deno.env.get("PAPPERS_API_KEY");
+    if (!key) return null;
+    const search = new URLSearchParams({ api_token: key });
+    for (const [name, value] of Object.entries(params)) {
+      if (value !== null && value !== undefined && value !== "") search.set(name, String(value));
+    }
+    const response = await fetch(`https://api.pappers.fr/v2/recherche?${search}`);
+    console.log("[searchPappers] HTTP status", response.status);
+    if (!response.ok) {
+      console.error("[searchPappers] error response", await response.text());
+      return null;
+    }
+    const data = await response.json();
+    console.log("[searchPappers] raw result count", Array.isArray(data?.resultats) ? data.resultats.length : 0);
+    return data;
+  });
 
 export const getPappersCompany = async (siren?: string | null) => {
   const key = Deno.env.get("PAPPERS_API_KEY");

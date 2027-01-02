@@ -1,6 +1,6 @@
 import type { DataGateway, LeadDetailData, LogActivityInput, WebhookConfigInput, WebhookSettingsData } from "../../application/ports/dataGateway";
 import { CaptureUploadError } from "../../application/services/importCapture";
-import type { AutopilotChanges, AutopilotPreview, AutopilotSettings, AutopilotState } from "../../domain/leads/autopilot";
+import type { AutopilotChanges, AutopilotPreview, AutopilotSettings, AutopilotState, OutreachExclusion, OutreachExclusionInput } from "../../domain/leads/autopilot";
 import type { DirectoryImportReport, DirectoryImportRequest } from "../../domain/leads/directoryImport";
 import { mergeReimportedLead } from "../../domain/leads/reimport";
 import type { AccountAccess, Capture, Lead, LeadActivity, LeadWithCapture, Plan, WebhookConfig, WebhookLog } from "../../domain/shared/types";
@@ -230,14 +230,26 @@ export const fetchAutopilot = async (): Promise<AutopilotState> => {
     if (error) throw error;
     return total ?? 0;
   };
-  const [{ data, error }, written, followedUp, replies] = await Promise.all([
+  const [{ data, error }, { data: exclusions, error: exclusionError }, written, followedUp, replies] = await Promise.all([
     supabase.from("autopilot_settings").select("*").limit(1).single(),
+    supabase.from("outreach_exclusions").select("*").order("created_at", { ascending: false }),
     count("outreach_messages", "sent_at", [1]),
     count("outreach_messages", "sent_at", [2, 3]),
     count("outreach_replies", "created_at"),
   ]);
   if (error) throw error;
-  return { settings: data as AutopilotSettings, week: { written, followedUp, replies } };
+  if (exclusionError) throw exclusionError;
+  return { settings: data as AutopilotSettings, week: { written, followedUp, replies }, exclusions: (exclusions ?? []) as OutreachExclusion[] };
+};
+
+export const addOutreachExclusion = async (input: OutreachExclusionInput) => {
+  const { error } = await supabase.from("outreach_exclusions").insert(input);
+  if (error) throw error;
+};
+
+export const removeOutreachExclusion = async (id: string) => {
+  const { error } = await supabase.from("outreach_exclusions").delete().eq("id", id);
+  if (error) throw error;
 };
 
 export const updateAutopilot = async (userId: string, changes: AutopilotChanges) => {
@@ -368,6 +380,8 @@ export const supabaseDataGateway: DataGateway = {
   invokeImportDirectory,
   fetchAutopilot,
   updateAutopilot,
+  addOutreachExclusion,
+  removeOutreachExclusion,
   previewAutopilot,
   invokeGeneratePlan,
   uploadCapturePhoto,

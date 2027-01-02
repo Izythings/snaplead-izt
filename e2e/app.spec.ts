@@ -237,7 +237,7 @@ test("autopilot can be tuned, previewed and switched on", async ({ page }) => {
   await panel.getByLabel("Départements").fill("75, 971");
   await panel.getByRole("button", { name: "Enregistrer" }).click();
   await expect.poll(() => updates.length).toBe(1);
-  expect(updates[0]).toEqual({ naf: ["43.22B"], departements: ["75", "971"], daily_new: 10 });
+  expect(updates[0]).toEqual({ naf: ["43.22B"], departements: ["75", "971"], call_first_departements: [], daily_new: 10 });
   await panel.getByRole("button", { name: "Voir un exemple" }).click();
   await expect(page.getByRole("dialog")).toContainText("Froid Test");
   await page.getByRole("dialog").getByRole("button", { name: "Fermer" }).click();
