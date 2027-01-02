@@ -27,7 +27,7 @@ import {
   type ReplyKind,
 } from "../_shared/outreach.ts";
 import { qualifyCompany, qualifyContact } from "../_shared/qualification.ts";
-import { departementOf, matchExclusion, REQUIRED_UNANSWERED_CALLS, screenProspect, sequenceStopReason, unansweredCalls, type Exclusion } from "../_shared/screening.ts";
+import { callFirstRelease, departementOf, matchExclusion, REQUIRED_UNANSWERED_CALLS, screenProspect, sequenceStopReason, unansweredCalls, type Exclusion } from "../_shared/screening.ts";
 import { fetchWithJwtRetry } from "./jwt-retry.ts";
 
 type Db = ReturnType<typeof adminClient>;
@@ -153,7 +153,13 @@ const releaseCalledLeads = async (db: Db, settings: Row) => {
     const departement = departementOf(lead);
     if (!departement || !zones.includes(departement)) continue;
     if (await unansweredFor(db, lead.id) < REQUIRED_UNANSWERED_CALLS) continue;
+    // Une action saisie par Pablo n'est jamais écrasée : le mail attend qu'il la termine.
+    if (callFirstRelease(lead) === "keep") continue;
+    const clearing = Boolean(lead.next_action_at);
     await updateLead(db, lead.id, { autopilot_state: null, next_action_at: null, next_action: null, ...(lead.status === "contacted" ? { status: "actionable" } : {}) });
+    if (clearing) {
+      must(await db.from("lead_activities").insert({ lead_id: lead.id, user_id: lead.user_id, author_id: null, kind: "note", outcome: null, body: `Pilote : deux appels sans réponse, le « Rappeler » automatique est levé et le mail redevient possible.` }).select("id"));
+    }
   }
 };
 
@@ -497,7 +503,8 @@ const handleInbound = async (db: Db, userId: string, body: Row, now: Date) => {
 const pickCalls = async (db: Db, userId: string, now: Date): Promise<Row[]> => {
   const rows = must(await db.from("leads").select("*").eq("user_id", userId).in("autopilot_state", ["done", "no_email"])
     .in("status", [...OPEN_STATUSES, "contacted"]).neq("campaign_status", "replied").not("telephone", "is", null).is("call_recommended_at", null)
-    .gte("company_qualification_score", CALL_SCORE - 0.001).order("gbp_review_count", { ascending: false, nullsFirst: false }).limit(MAX_CALLS_PER_DIGEST)) as Row[];
+    // Les leads « appel d'abord » (no_email avec un email valable) suffisent à partir du seuil du pilote.
+    .or(`company_qualification_score.gte.${CALL_SCORE - 0.001},and(autopilot_state.eq.no_email,email_status.eq.valid,email.not.is.null,company_qualification_score.gte.${MIN_COMPANY_SCORE - 0.001})`).order("gbp_review_count", { ascending: false, nullsFirst: false }).limit(MAX_CALLS_PER_DIGEST)) as Row[];
   const calls: Row[] = [];
   const exclusions = await loadExclusions(db, userId);
   for (const lead of rows) {

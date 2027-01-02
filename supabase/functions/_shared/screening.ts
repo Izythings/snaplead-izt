@@ -2,7 +2,7 @@
 // Module pur (aucun global Deno, aucun réseau), testé sous Node.
 
 export const fold = (value: string | null | undefined) =>
-  (value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  (value ?? "").replace(/œ/g, "oe").replace(/Œ/g, "OE").replace(/æ/g, "ae").replace(/Æ/g, "AE").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 export type Exclusion = { label: string; siren?: string | null; telephone?: string | null };
 
@@ -101,6 +101,17 @@ export const departementOf = (lead: ScreenedLead): string | null => {
 };
 
 export const REQUIRED_UNANSWERED_CALLS = 2;
+
+/** Action posée par l'issue « pas de réponse » dans l'interface (voir outcomeRules). Toute autre saisie est celle de Pablo. */
+export const AUTO_CALL_BACK_ACTION = "Rappeler";
+
+/**
+ * Libération d'un lead « appel d'abord » après deux appels sans réponse.
+ * release : aucune action, ou seulement le « Rappeler » automatique, qu'on peut lever.
+ * keep : Pablo a planifié autre chose, on n'y touche pas et le mail attend.
+ */
+export const callFirstRelease = (lead: { next_action_at?: string | null; next_action?: string | null }): "release" | "keep" =>
+  !lead.next_action_at || (lead.next_action ?? "").trim() === AUTO_CALL_BACK_ACTION ? "release" : "keep";
 
 export const unansweredCalls = (activities: Array<{ kind: string; outcome: string | null }>) =>
   activities.filter((activity) => activity.kind === "call" && activity.outcome === "no_answer").length;

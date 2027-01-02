@@ -26,3 +26,9 @@ test("réglages : appel d'abord facultatif, exclusion saisie avec SIREN et tél�
   assert.equal(parseExclusion({ ...empty, label: "Societe Exemple", telephone: "06 12" }), null);
   assert.deepEqual(parseExclusion({ label: " Societe  Exemple ", siren: "123 456 789", telephone: "", reason: "" }), { label: "Societe Exemple", siren: "123456789", telephone: null, reason: null });
 });
+
+test("exclusion : un libellé sans lettre ni chiffre est refusé", () => {
+  const empty = { label: "", siren: "", telephone: "", reason: "" };
+  for (const label of ["??", "&", " - . "]) assert.equal(parseExclusion({ ...empty, label }), null, label);
+  assert.ok(parseExclusion({ ...empty, label: "Cœur Froid" }));
+});

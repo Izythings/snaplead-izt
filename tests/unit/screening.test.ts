@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  departementOf, hasSearchCriteria, lookupCompany, matchExclusion, runWithCriteria, screenCallFirst, screenProspect, screenTrade, sequenceStopReason, unansweredCalls,
+  departementOf, hasSearchCriteria, lookupCompany, callFirstRelease, matchExclusion, runWithCriteria, screenCallFirst, screenProspect, screenTrade, sequenceStopReason, unansweredCalls,
   type CompanyLookupDeps, type ScreenContext,
 } from "../../supabase/functions/_shared/screening.ts";
 
@@ -133,4 +133,16 @@ test("fiche confirmée à la main : le mail peut partir malgré le NAF, mais pas
   assert.equal(screenTrade(found, NAF), "ok");
   assert.equal(screenProspect(found, context()).action, "send");
   assert.equal(screenProspect(found, context({ exclusions: [exclusion("Societe Exemple")] })).action, "skip");
+});
+
+test("exclusion : œ et æ se replient comme oe et ae", () => {
+  assert.ok(matchExclusion({ nom_commercial: "Cœur de Froid" }, [exclusion("coeur de froid")]));
+  assert.ok(matchExclusion({ nom_commercial: "Coeur de Froid" }, [exclusion("Cœur de Froid")]));
+});
+
+test("libération appel d'abord : le « Rappeler » automatique se lève, une action de Pablo reste", () => {
+  assert.equal(callFirstRelease({ next_action_at: null, next_action: null }), "release");
+  assert.equal(callFirstRelease({ next_action_at: "2027-01-05", next_action: "Rappeler" }), "release");
+  assert.equal(callFirstRelease({ next_action_at: "2027-01-07", next_action: "Rappeler jeudi" }), "keep");
+  assert.equal(callFirstRelease({ next_action_at: "2027-01-07", next_action: "Démo" }), "keep");
 });

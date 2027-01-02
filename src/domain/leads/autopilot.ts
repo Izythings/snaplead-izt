@@ -40,7 +40,8 @@ export const parseExclusion = (input: { label: string; siren: string; telephone:
   const label = input.label.trim().replace(/\s+/g, " ");
   const siren = input.siren.replace(/\s+/g, "");
   const telephone = input.telephone.trim();
-  if (!label || label.length > 120) return null;
+  // « ?? » ou « & » se réduisent à rien une fois accents et ponctuation retirés : ils ne correspondraient jamais.
+  if (!label || label.length > 120 || !/[a-z0-9]/.test(label.replace(/œ/gi, "oe").replace(/æ/gi, "ae").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase())) return null;
   if (siren && !/^\d{9}$/.test(siren)) return null;
   if (telephone && telephone.replace(/\D+/g, "").length < 9) return null;
   return { label, siren: siren || null, telephone: telephone || null, reason: input.reason.trim().slice(0, 300) || null };
