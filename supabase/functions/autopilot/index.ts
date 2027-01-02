@@ -27,6 +27,7 @@ import {
   type ReplyKind,
 } from "../_shared/outreach.ts";
 import { qualifyCompany, qualifyContact } from "../_shared/qualification.ts";
+import { departementOf, matchExclusion, REQUIRED_UNANSWERED_CALLS, screenProspect, sequenceStopReason, unansweredCalls, type Exclusion } from "../_shared/screening.ts";
 import { fetchWithJwtRetry } from "./jwt-retry.ts";
 
 type Db = ReturnType<typeof adminClient>;
@@ -81,6 +82,13 @@ const callFunction = async (name: string, leadId: string): Promise<Row> => {
   return data.lead;
 };
 
+/** Relue à chaque contrôle : une exclusion ajoutée entre deux relances doit compter tout de suite. */
+const loadExclusions = async (db: Db, userId: string): Promise<Exclusion[]> =>
+  (must(await db.from("outreach_exclusions").select("label, siren, telephone").eq("user_id", userId)) ?? []) as Exclusion[];
+
+const unansweredFor = async (db: Db, leadId: string) =>
+  unansweredCalls((must(await db.from("lead_activities").select("kind, outcome").eq("lead_id", leadId).eq("kind", "call")) ?? []) as Row[] as Array<{ kind: string; outcome: string | null }>);
+
 // --- Rédaction ---------------------------------------------------------------------------------
 
 const writeDraft = async (lead: Row): Promise<Draft> => {
@@ -132,9 +140,27 @@ const refillPool = async (db: Db, settings: Row) => {
   });
 };
 
+/**
+ * Départements « appel d'abord » : après deux appels sans réponse enregistrés, le mail redevient possible.
+ * La relance planifiée par l'appel est levée, sinon la séquence se croirait reprise en main.
+ */
+const releaseCalledLeads = async (db: Db, settings: Row) => {
+  const zones = (settings.call_first_departements ?? []) as string[];
+  if (!zones.length) return;
+  const candidates = must(await db.from("leads").select("*").eq("user_id", settings.user_id).eq("autopilot_state", "no_email")
+    .eq("email_status", "valid").not("email", "is", null).in("status", [...OPEN_STATUSES, "contacted"]).limit(100)) as Row[];
+  for (const lead of candidates) {
+    const departement = departementOf(lead);
+    if (!departement || !zones.includes(departement)) continue;
+    if (await unansweredFor(db, lead.id) < REQUIRED_UNANSWERED_CALLS) continue;
+    await updateLead(db, lead.id, { autopilot_state: null, next_action_at: null, next_action: null, ...(lead.status === "contacted" ? { status: "actionable" } : {}) });
+  }
+};
+
 /** Un lead prêt à recevoir son premier mail, ou null si rien d'exploitable dans le temps imparti. */
 const nextProspect = async (db: Db, settings: Row, now: Date): Promise<Row | null> => {
   const deadline = Date.now() + WORK_BUDGET_MS;
+  await releaseCalledLeads(db, settings);
   await refillPool(db, settings);
 
   const monthStart = `${parisDay(now).slice(0, 7)}-01T00:00:00Z`;
@@ -144,6 +170,7 @@ const nextProspect = async (db: Db, settings: Row, now: Date): Promise<Row | nul
   let placesLeft = PLACES_MONTHLY_CAP - (lookups ?? 0);
 
   while (Date.now() < deadline) {
+    const screening = { exclusions: await loadExclusions(db, settings.user_id), allowedNaf: (settings.naf ?? []) as string[], callFirstDepartements: (settings.call_first_departements ?? []) as string[] };
     const [found] = must(await db.from("leads").select("*")
       .eq("user_id", settings.user_id).is("autopilot_state", null).in("status", OPEN_STATUSES)
       .in("campaign_status", ["not_started", "ready", "failed"]).is("next_action_at", null)
@@ -156,6 +183,12 @@ const nextProspect = async (db: Db, settings: Row, now: Date): Promise<Row | nul
     const engaged = siblings.some((row) => ["active", "hold", "done"].includes(row.autopilot_state) || !OPEN_STATUSES.includes(row.status));
     if (engaged || qualifyCompany({ ...lead, telephone: "connu" }).score < MIN_COMPANY_SCORE) {
       await updateLead(db, lead.id, { autopilot_state: "skipped" });
+      continue;
+    }
+    // Exclusion et métier avant tout appel payant (Google Places).
+    const early = screenProspect(lead, { ...screening, unanswered: 0 });
+    if (early.action === "skip" || early.action === "review") {
+      await updateLead(db, lead.id, { autopilot_state: early.action === "review" ? "review" : "skipped" });
       continue;
     }
 
@@ -202,6 +235,21 @@ const nextProspect = async (db: Db, settings: Row, now: Date): Promise<Row | nul
       await updateLead(db, lead.id, { autopilot_state: "skipped" });
       continue;
     }
+    // Contrôle complet juste avant l'envoi, avec le téléphone et le site trouvés entre-temps, et les exclusions du moment.
+    const final = screenProspect(lead, { ...screening, exclusions: await loadExclusions(db, settings.user_id), unanswered: await unansweredFor(db, lead.id) });
+    if (final.action === "skip") {
+      await updateLead(db, lead.id, { autopilot_state: "skipped" });
+      continue;
+    }
+    if (final.action === "review") {
+      await updateLead(db, lead.id, { autopilot_state: "review" });
+      continue;
+    }
+    if (final.action === "call") {
+      // Le prospect passe dans les appels conseillés du prochain bilan.
+      await updateLead(db, lead.id, { autopilot_state: "no_email" });
+      continue;
+    }
     return { ...lead, email };
   }
   return null;
@@ -226,6 +274,7 @@ const finishSequence = async (db: Db, lead: Row, campaignStatus?: string) => {
 
 const nextFollowUp = async (db: Db, userId: string, now: Date) => {
   for (let guard = 0; guard < 20; guard += 1) {
+    const exclusions = await loadExclusions(db, userId);
     const [lead] = must(await db.from("leads").select("*").eq("user_id", userId).eq("autopilot_state", "active")
       .lte("autopilot_next_at", now.toISOString()).order("autopilot_next_at").limit(1)) as Row[];
     if (!lead) return null;
@@ -241,6 +290,11 @@ const nextFollowUp = async (db: Db, userId: string, now: Date) => {
       await finishSequence(db, lead, "completed");
       continue;
     }
+    // Entreprise exclue depuis le premier mail : la séquence s'arrête avant cet envoi.
+    if (sequenceStopReason(lead, exclusions)) {
+      await finishSequence(db, lead, "stopped");
+      continue;
+    }
     const claimed = await claimMessage(db, next.id, now);
     await updateLead(db, lead.id, { autopilot_next_at: null });
     if (claimed) return toSend(claimed, first);
@@ -250,6 +304,11 @@ const nextFollowUp = async (db: Db, userId: string, now: Date) => {
 
 const startSequence = async (db: Db, lead: Row, now: Date) => {
   const draft = await writeDraft(lead);
+  // La rédaction prend du temps : l'exclusion est relue juste avant d'écrire en base et d'envoyer.
+  if (matchExclusion(lead, await loadExclusions(db, lead.user_id))) {
+    await updateLead(db, lead.id, { autopilot_state: "skipped" });
+    return { send: null, reason: "Entreprise exclue" };
+  }
   const bodies = [draft.body, draft.followup1, draft.followup2];
   const rows = bodies.map((text, index) => ({
     user_id: lead.user_id,
@@ -440,7 +499,12 @@ const pickCalls = async (db: Db, userId: string, now: Date): Promise<Row[]> => {
     .in("status", [...OPEN_STATUSES, "contacted"]).neq("campaign_status", "replied").not("telephone", "is", null).is("call_recommended_at", null)
     .gte("company_qualification_score", CALL_SCORE - 0.001).order("gbp_review_count", { ascending: false, nullsFirst: false }).limit(MAX_CALLS_PER_DIGEST)) as Row[];
   const calls: Row[] = [];
+  const exclusions = await loadExclusions(db, userId);
   for (const lead of rows) {
+    if (matchExclusion(lead, exclusions)) {
+      await updateLead(db, lead.id, { autopilot_state: "skipped" });
+      continue;
+    }
     const call = lead.pitch_generated_at ? lead.script_appel : (await writeDraft(lead)).call;
     await updateLead(db, lead.id, { call_recommended_at: now.toISOString(), ...(lead.pitch_generated_at ? {} : { script_appel: call, pitch_generated_at: now.toISOString() }) });
     calls.push({ ...lead, script_appel: call });

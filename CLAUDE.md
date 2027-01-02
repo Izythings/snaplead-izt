@@ -87,6 +87,9 @@ Pablo does not have time to prospect: this is the main path, everything else is 
 - Google Places is capped at 900 lookups a month, under the 1,000 free ones.
 - `autopilot` is deployed with `--no-verify-jwt`: n8n authenticates with `AUTOPILOT_SECRET` (20 characters minimum, refused when missing), `preview` checks the user session itself.
 
+- Tri avant écriture (`supabase/functions/_shared/screening.ts`, testé) : `outreach_exclusions` (SIREN, téléphone ou nom en mots entiers sans accents ni casse) est relue avant chaque envoi, relances comprises, dans `nextProspect`, `nextFollowUp`, les appels conseillés et `webhook-push` (422). Le pilote n'écrit que si le NAF fait partie de ceux des Réglages ; sans NAF, un métier explicite (clim, froid, plomberie, chauffage, électricité) est requis, « maintenance », « installation » et « travaux » seuls ne suffisent pas. `call_first_departements` : aucun premier mail, le prospect va dans les appels conseillés jusqu'à deux appels `no_answer` enregistrés, ou sans téléphone. `autopilot_state = 'review'` : à vérifier (photo sans nom, ou NAF trouvé hors cible alors que la photo montre un métier cible) ; `leads.autopilot_confirmed` (bouton sur la fiche) lève le contrôle du métier, jamais celui des exclusions.
+- `process-capture` : sans `nom_commercial` lisible, aucune recherche Sirene, Pappers ni Google. `searchPappers` refuse une recherche sans critère.
+
 ### Cold Email
 
 - First sentence: one concrete detail taken from the prospect's own site. `draftProblem` checks that the quoted evidence really is on the site; otherwise a sober trade-specific fallback is sent, never an invented detail.
@@ -181,6 +184,7 @@ The migrations are the source of truth:
 010_email_discovery.sql
 011_follow_ups.sql
 012_autopilot.sql
+013_outreach_exclusions.sql
 ```
 
 Important `leads` field groups:

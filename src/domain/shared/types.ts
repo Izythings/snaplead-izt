@@ -93,7 +93,8 @@ export type Lead = {
   notes: string | null;
   next_action_at: string | null;
   next_action: string | null;
-  autopilot_state: "skipped" | "no_email" | "active" | "hold" | "done" | null;
+  autopilot_state: "skipped" | "no_email" | "active" | "hold" | "done" | "review" | null;
+  autopilot_confirmed: boolean;
   pushed_at: string | null;
   is_from_photo: boolean;
   parent_lead_id: string | null;

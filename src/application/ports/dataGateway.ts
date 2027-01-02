@@ -1,4 +1,4 @@
-import type { AutopilotChanges, AutopilotPreview, AutopilotState } from "../../domain/leads/autopilot";
+import type { AutopilotChanges, AutopilotPreview, AutopilotState, OutreachExclusionInput } from "../../domain/leads/autopilot";
 import type { DirectoryImportReport, DirectoryImportRequest } from "../../domain/leads/directoryImport";
 import type { AccountAccess, ActivityKind, ActivityOutcome, Capture, Lead, LeadActivity, LeadStatus, LeadWithCapture, Plan, WebhookConfig, WebhookLog, WebhookTrigger } from "../../domain/shared/types";
 
@@ -64,6 +64,8 @@ export type DataGateway = {
   invokeImportDirectory(request: DirectoryImportRequest): Promise<DirectoryImportReport>;
   fetchAutopilot(): Promise<AutopilotState>;
   updateAutopilot(userId: string, changes: AutopilotChanges): Promise<void>;
+  addOutreachExclusion(input: OutreachExclusionInput): Promise<void>;
+  removeOutreachExclusion(id: string): Promise<void>;
   previewAutopilot(): Promise<AutopilotPreview>;
   invokeGeneratePlan(): Promise<unknown>;
   uploadCapturePhoto(photo: CaptureUploadInput): Promise<{ id: string }>;
